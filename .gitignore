@@ -1,0 +1,18 @@
+# Dependencies and generated bundles
+node_modules/
+dist/
+/Island.html
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs, editors and OS metadata
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8f9f6">
+<meta name="referrer" content="no-referrer">
+<title>孤岛 Island · 发现</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+ <header>
+   <div class="wrap head">
+     <a class="brand" href="#discover"><img src="assets/logo.svg" alt=""><b>孤岛</b><span>Island</span></a>
+     <nav aria-label="主导航"></nav>
+     <div class="tools">
+       <button data-do="search" class="ic" aria-label="搜索" title="搜索"></button>
+       <button data-do="settings" class="ic" aria-label="设置" title="设置"></button>
+       <button data-do="explore" class="primary"></button>
+     </div>
+   </div>
+ </header>
+ <main class="wrap" id="app"></main>
+ <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+ <aside role="status" id="toast"></aside>
+ <script src="icons.js"></script>
+ <script src="library.js"></script>
+ <script src="app.js"></script>
+ <script src="explore.js"></script>
+</body>
+</html>
