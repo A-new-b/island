@@ -73,14 +73,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_SEND || intent.action == Outbound.ACTION_RETURN) vm.arrivingFromOutside()
         acceptShare(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val restoring = savedInstanceState != null || intent.action == Outbound.ACTION_RETURN || intent.action == Intent.ACTION_SEND
-        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) acceptShare(intent)
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val restoring = savedInstanceState != null || fromHistory ||
+            (intent.action != null && intent.action != Intent.ACTION_MAIN)
+        if (savedInstanceState == null && !fromHistory) acceptShare(intent)
         setContent {
             val s = vm.state
             val colors = lightColorScheme(
@@ -118,7 +121,11 @@ class MainActivity : ComponentActivity() {
                                 val wide = landscape && maxWidth >= 480.dp && maxHeight <= 520.dp
                                 CompositionLocalProvider(LocalCompact provides (maxWidth.value / scale < 330f),
                                     LocalWideCards provides wide) {
-                                    IslandScreen(vm)
+                                    if (vm.started) {
+                                        val tutorial = vm.tutorial
+                                        if (tutorial?.firstRun != true) IslandScreen(vm)
+                                        if (tutorial != null) TutorialScreen(tutorial, s.gull, vm::advanceTutorial)
+                                    }
                                 }
                             }
                         }
@@ -185,8 +192,12 @@ class MainActivity : ComponentActivity() {
                     Image(painterResource(R.drawable.island_mark), null, Modifier.size(36.dp))
                     Spacer(Modifier.width(9.dp))
                     Text(listOf("孤岛","收藏","偏好")[s.tab], fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    if (s.tab == 0 && !LocalCompact.current) Text("ISLAND", Modifier.padding(start = 7.dp, top = 6.dp),
-                        fontSize = 10.sp, letterSpacing = 1.6.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    if (s.tab == 0 && !LocalCompact.current) {
+                        TextButton(onClick = vm::replayTutorial, enabled = !vm.busy && !vm.configuring && !opening,
+                            contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text("新手教程", fontSize = 12.sp)
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { vm.access = true }) {
                         Icon(Icons.Outlined.Tune, "AI 设置与用量", Modifier.size(22.dp))
@@ -210,7 +221,7 @@ class MainActivity : ComponentActivity() {
                                 vm.change(s.copy(overlay = enabled))
                                 if (enabled && !allowed) Outbound.requestPermission(this@MainActivity)
                             }, { vm.access = true }, ::talk, notifications, this@MainActivity::enableReturnNotification,
-                            { vm.importInterests() })
+                            { vm.importInterests() }, vm::replayTutorial)
                     } else key(s.slot, s.tab, vm.scrollToken) {
                         Discover(vm, ::talk, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
                     }
@@ -283,7 +294,7 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                         val options = buildList {
-                            if (Outbound.canOpenNative(this@MainActivity, work.url)) add("native" to "用原 App 重试")
+                            if (Outbound.canOpenNative(this@MainActivity, work.url)) add("native" to "用原应用重试")
                             add("preview" to "预览原文")
                             if (hint != null) add("identifier" to hint.copyAction)
                             add("chooser" to "选择其他应用")
@@ -325,12 +336,12 @@ private fun AccessDialog(vm: IslandViewModel) {
                 Text("阿里云百炼 · 北京地域 · Qwen Flash", fontWeight = FontWeight.SemiBold)
                 Text("找作品会发送本次要求、偏好摘要和相关对话。闲聊会带最近对话，用「新话题」开头可跳过。用「按我的偏好」开头才附带本档近期记忆。模型和搜索均可能计费，演示不调用模型。", fontSize = 13.sp, lineHeight = 19.sp)
                 OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), enabled = !busy,
-                    label = { Text(if (vm.hasKey) "Key 已配置，留空沿用" else "百炼 API Key") },
+                    label = { Text(if (vm.hasKey) "已设置密钥，留空沿用" else "百炼密钥（北京地域）") },
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(keep, { keep = it }, enabled = !busy)
-                    Text("在本机加密记住 Key")
+                    Text("在本机加密保存密钥")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(automatic, { automatic = it }, enabled = !busy)
@@ -342,7 +353,7 @@ private fun AccessDialog(vm: IslandViewModel) {
                     Modifier.fillMaxWidth(), label = { Text("每日 AI 请求上限") }, isError = !valid, enabled = !busy,
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 Text("今天已用 ${vm.used} 次。两份档案共用，次数上限不等于金额上限。", style = MaterialTheme.typography.bodySmall)
-                if (vm.hasKey || vm.remembered || s.real) TextButton(onClick = { clear = true }, enabled = !busy) { Text("清除 Key") }
+                if (vm.hasKey || vm.remembered || s.real) TextButton(onClick = { clear = true }, enabled = !busy) { Text("清除密钥") }
             }
         }, confirmButton = {
             TextButton(enabled = valid && !busy && (vm.hasKey || secret.isNotBlank()),
@@ -351,7 +362,7 @@ private fun AccessDialog(vm: IslandViewModel) {
             TextButton(enabled = valid && !busy,
                 onClick = { vm.setAccess("", keep, n!!, false, live = false, clear = false) }) { Text("本地演示") }
         })
-    if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("清除本机 Key？") },
+    if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("清除本机密钥？") },
         text = { Text("会切回演示模式。你的收藏和原有档案会保留。") },
         confirmButton = { TextButton(onClick = { clear = false; vm.setAccess("", false, s.limit, false, false, true) }) { Text("清除") } },
         dismissButton = { TextButton(onClick = { clear = false }) { Text("取消") } })

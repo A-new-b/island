@@ -111,7 +111,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (s.real && (!hasKey || used >= s.limit)) {
             refreshUsage()
-            related = form.copy(message = if (!hasKey) "请返回 AI 设置，先填写百炼 Key。" else "今天的 AI 次数已用完。")
+            related = form.copy(message = if (!hasKey) "请返回 AI 设置，先填写百炼密钥。" else "今天的 AI 次数已用完。")
             return
         }
         val ticket = ++generation
@@ -224,7 +224,11 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     private val writer = SnapshotWriter(viewModelScope, db::applyChanges) {
         notifyUser("本次更改未保存，请检查设备空间")
     }
-    private var started = false
+    var started by mutableStateOf(false)
+        private set
+    internal var tutorial by mutableStateOf<Tutorial?>(null)
+        private set
+    private var cleanInstall = false
     private var interacted = false
     private var usageRefresh = 0
 
@@ -235,12 +239,19 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         storageError = false
         viewModelScope.launch {
             try {
-                val restored = withContext(Dispatchers.IO) {
+                val (restored, fresh) = withContext(Dispatchers.IO) {
                     val rows = db.all()
                     val decoded = LocalFormat.decode(rows)
                     writer.existing(rows)
-                    decoded
+                    val fresh = rows.isEmpty() && runCatching {
+                        val app = getApplication<Application>()
+                        @Suppress("DEPRECATION")
+                        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+                        Tutorial.cleanInstall(rows.isEmpty(), info.firstInstallTime, info.lastUpdateTime)
+                    }.getOrDefault(false)
+                    decoded to fresh
                 }
+                cleanInstall = fresh
                 key = withContext(Dispatchers.IO) { vault.load() }.orEmpty()
                 remembered = key.isNotBlank()
                 hasKey = remembered
@@ -273,11 +284,34 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun onFirstDisplay(restoring: Boolean) {
         if (started || !ready) return
         started = true
+        val occupied = interacted || related != null || imports.ui != null
+        tutorial = Tutorial.offer(state, cleanInstall, hasKey, restoring, occupied)
+        if (tutorial != null) {
+            touched()
+            return
+        }
         val today = LocalDate.now().toString()
-        if (restoring || interacted || related != null || imports.ui != null ||
-            !AutomaticRequests.dailyAllowed(state, today, hasKey)) return
+        if (restoring || occupied || !AutomaticRequests.dailyAllowed(state, today, hasKey)) return
         update(state.profile.copy(lastAuto = today))
         request("", true, daily = true)
+    }
+
+    fun replayTutorial() {
+        if (!ready || busy || configuring || chat || access || imports.ui != null || related != null) return
+        touched()
+        feedAdvance.cancel()
+        tutorial = Tutorial(firstRun = false)
+    }
+
+    internal fun advanceTutorial(next: Tutorial?) {
+        val current = tutorial ?: return
+        if (next == null) change(current.completed(state))
+        tutorial = next
+    }
+
+    fun arrivingFromOutside() {
+        touched()
+        tutorial = null
     }
 
     fun change(next: IslandState) {
@@ -322,9 +356,9 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun setAccess(raw: String, keep: Boolean, limit: Int, automatic: Boolean, live: Boolean, clear: Boolean) {
         if (configuring) return
         val newKey = if (clear) "" else raw.trim().ifBlank { key }
-        if (live && newKey.isBlank() && !clear) { notifyUser("请先输入北京地域的百炼 Key"); return }
+        if (live && newKey.isBlank() && !clear) { notifyUser("请先输入北京地域的百炼密钥"); return }
         if (newKey.isNotEmpty() && (newKey.length !in 8..512 || newKey.any { it.code !in 33..126 })) {
-            notifyUser("请检查 Key 的格式"); return
+            notifyUser("请检查密钥格式"); return
         }
         cancel()
         configuring = true
@@ -346,20 +380,20 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 if (outcome != AccessSettings.Outcome.SAVED) {
                     notifyUser(when (outcome) {
                         AccessSettings.Outcome.UNCHANGED -> "设置未保存，原设置仍有效。请检查本机空间后重试"
-                        AccessSettings.Outcome.CREDENTIAL_CLEARED -> "Key 已清除，其他设置未保存，请检查本机空间"
+                        AccessSettings.Outcome.CREDENTIAL_CLEARED -> "密钥已清除，其他设置未保存，请检查本机空间"
                         else -> "未能启用百炼，已暂停自动推荐，请检查本机空间"
                     })
                     return@launch
                 }
                 access = false
                 notifyUser(when {
-                    clear -> "已清除 Key，回到本地演示"
+                    clear -> "已清除密钥，回到本地演示"
                     state.real -> "已启用百炼，点击「找作品」开始"
                     else -> "已切换到本地演示"
                 })
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                notifyUser(if (clear) "已停用 Key，本机存储清除失败，请重试" else "已暂停自动推荐，凭证未保存，请重试")
+                notifyUser(if (clear) "已停用密钥，本机存储清除失败，请重试" else "已暂停自动推荐，凭证未保存，请重试")
             }
             finally { configuring = false }
         }
@@ -417,7 +451,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
 
     fun remember(text: String) {
         if (PrivateText.suspect(text, key)) {
-            notifyUser("这段话可能含有 Key，请先删去")
+            notifyUser("这段话可能含有密钥，请先删去")
             return
         }
         val p = state.profile
@@ -432,7 +466,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             return false
         }
         if (PrivateText.suspect(text, key)) {
-            notifyUser("这段话可能含有 Key，请删去后重试")
+            notifyUser("这段话可能含有密钥，请删去后重试")
             return false
         }
         touched()
@@ -453,7 +487,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val automatic = trigger != FeedAdvance.Trigger.MANUAL
         val s = state
         val p = s.profile
-        if (related != null || imports.ui != null || s.tab != 0 || busy || !Browse.mayExtend(p) || pending != null || chat || access || p.homeSearch != null) return
+        if (tutorial != null || related != null || imports.ui != null || s.tab != 0 || busy ||
+            !Browse.mayExtend(p) || pending != null || chat || access || p.homeSearch != null) return
         SearchLimits.conflict(p.source, p.format, p.query, avoid = p.avoid)?.let {
             if (!automatic) notifyUser("$it，已停止续看")
             return
@@ -527,7 +562,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if ((daily || prefetch) && !AutomaticRequests.committed(s, writer::flush) {
                         current() && state.tab == 0 && state.automatic && hasKey && !chat && !access &&
-                            imports.ui == null && related == null && (!daily || !interacted)
+                            imports.ui == null && related == null && tutorial == null && (!daily || !interacted)
                     }) return@launch
                 if (!search) {
                     val msg = if (!s.real) {

@@ -142,7 +142,7 @@ private fun ImportEntry(ui: InterestUi, onAction: (InterestAction) -> Unit) {
                 Icon(if (stars) Icons.Rounded.Star else Icons.Rounded.ContentPaste,
                     null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
-                Text(if (stars) "GitHub 公开 Star" else "作品、作者或题材", Modifier.weight(1f),
+                Text(if (stars) "GitHub 公开收藏" else "作品、作者或题材", Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (!stars) TextButton(enabled = !ui.busy, onClick = {
                     // The clipboard is only accessed by this explicit gesture.
@@ -172,7 +172,7 @@ private fun ImportEntry(ui: InterestUi, onAction: (InterestAction) -> Unit) {
                 onClick = { focus.clearFocus(); onAction(InterestAction.Preview) }) {
                 Text(when {
                     ui.busy -> "正在读取…"
-                    stars -> "读取公开 Star"
+                    stars -> "读取公开收藏"
                     else -> "预览兴趣"
                 })
             }
@@ -211,7 +211,7 @@ private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit, 
             }
             if (ui.hasMore) item {
                 OutlinedButton(onClick = { onAction(InterestAction.More) }, enabled = !ui.busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("读取更多公开 Star") }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("读取更多收藏") }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

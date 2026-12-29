@@ -119,7 +119,7 @@ data class IslandState(
     val quiet: Boolean = false, val automatic: Boolean = false, val limit: Int = 30,
     val profiles: Map<String, Profile> = emptyMap(),
     val bookmarks: List<Work> = emptyList(), val tab: Int = 0,
-    val real: Boolean = false
+    val real: Boolean = false, val tutorialSeen: Boolean = false
 ) {
     val slot: String get() = (if (real) "live" else "sample") + (if (auto) "-learn" else "-manual")
     val profile: Profile get() = profiles[slot] ?: Profile()

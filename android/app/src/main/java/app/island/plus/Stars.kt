@@ -52,7 +52,7 @@ internal class StarsClient(private val origin: HttpUrl, timeoutMillis: Long = 20
     suspend fun read(username: String, page: Int): StarsPage {
         val user = username.trim()
         if (!LOGIN.matches(user) || user.startsWith("sk-", true) && user.length > 14)
-            throw Notice("只输入 GitHub 用户名，不要填写 Key、@ 或链接。")
+            throw Notice("只需输入 GitHub 用户名，请勿填写密钥、@ 或链接。")
         if (page < 1 || page == Int.MAX_VALUE) throw Notice("请从第一页开始读取。")
         val url = origin.newBuilder().addPathSegment("users").addPathSegment(user)
             .addPathSegment("starred").addQueryParameter("sort", "created")
@@ -101,7 +101,7 @@ internal class StarsClient(private val origin: HttpUrl, timeoutMillis: Long = 20
                 }
                 throw Notice("GitHub 不允许公开读取此列表，可以改为粘贴仓库链接。")
             }
-            else -> throw Notice("GitHub 暂时无法读取（HTTP " + response.code + "），请稍后再试。")
+            else -> throw Notice("暂时无法读取 GitHub 公开收藏（错误码 " + response.code + "），请稍后再试。")
         }
         val source = response.body?.source() ?: throw Notice("GitHub 没有返回列表。")
         if (source.request(MAX_BYTES + 1)) throw Notice("GitHub 返回的数据过大，请改为粘贴仓库链接。")
@@ -109,7 +109,7 @@ internal class StarsClient(private val origin: HttpUrl, timeoutMillis: Long = 20
         val rows = json.nextValue() as? JSONArray ?: throw Notice("GitHub 返回的列表格式不正确。")
         if (json.nextClean() != '\u0000') throw Notice("GitHub 返回的列表不完整。")
         if (rows.length() == 0) {
-            if (page == 1) throw Notice("没有可见的公开 Star，个人资料也可能已设为私密。可以粘贴仓库链接。")
+            if (page == 1) throw Notice("未找到公开收藏，个人资料可能已设为私密。也可以粘贴仓库链接。")
             return StarsPage(emptyList(), false)
         }
         val ids = mutableSetOf<Long>()

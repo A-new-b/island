@@ -39,7 +39,7 @@ fun Preferences(
     s: IslandState, used: Int, hasKey: Boolean, permission: Boolean,
     onProfile: (Profile) -> Unit, onSwitch: () -> Unit, onGull: () -> Unit,
     onQuiet: () -> Unit, onOverlay: (Boolean) -> Unit, onAccess: () -> Unit, onChat: () -> Unit,
-    notifications: Boolean, onNotification: () -> Unit, onImport: () -> Unit
+    notifications: Boolean, onNotification: () -> Unit, onImport: () -> Unit, onTutorial: () -> Unit
 ) {
     val p = s.profile
     val colors = MaterialTheme.colorScheme
@@ -53,14 +53,18 @@ fun Preferences(
         PreferenceSection {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("推荐档案", Modifier.weight(1f))
-                Text("偏好独立 · 收藏共享", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                TextButton(onClick = onTutorial) {
+                    Icon(Icons.Rounded.AutoStories, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("新手教程")
+                }
             }
             ChoicePair("自己掌舵", "自动学习", s.auto, onSwitch)
             Text(
                 when {
-                    !s.auto -> "只按你的要求和主动反馈推荐。"
+                    !s.auto -> "只按你的要求和主动反馈推荐。两档共用收藏。"
                     p.paused -> "学习已暂停，已有兴趣仍会影响推荐。"
-                    else -> "结合本档的点开、收藏、反馈和对话调整推荐。"
+                    else -> "结合本档操作和对话调整推荐。两档共用收藏。"
                 },
                 Modifier.padding(top = 10.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant
@@ -119,9 +123,9 @@ fun Preferences(
         PreferenceSection {
             val remaining = (s.limit - used).coerceAtLeast(0)
             val status = when {
-                !s.real && !hasKey -> "本地演示 · 设置百炼 Key"
+                !s.real && !hasKey -> "本地演示 · 设置百炼密钥"
                 !s.real -> "本地演示 · 已配置百炼"
-                !hasKey -> "请重新输入百炼 Key"
+                !hasKey -> "请重新输入百炼密钥"
                 else -> "今日剩余 $remaining / ${s.limit} 次"
             }
             PreferenceLink(Icons.Rounded.AutoAwesome, "AI 设置", status, onAccess)
@@ -238,7 +242,7 @@ private fun EditPreferences(p: Profile, save: (Profile) -> Unit, close: () -> Un
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("仅修改当前档案，下次推荐时生效。")
-                if (unsafe) Text("偏好里可能含有 Key，请删去后再保存。", color = MaterialTheme.colorScheme.error)
+                if (unsafe) Text("偏好里可能含有密钥，请删去后再保存。", color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(
                     value = wish, onValueChange = { wish = it }, label = { Text("我想看") },
                     placeholder = { Text("例如，摄影师在街头寻找光线的过程") },

@@ -316,7 +316,7 @@ class BailianTest {
     }
 
     @Test fun errorsNeverExposeRawBodiesOrRetry() = runBlocking {
-        for ((status, expected) in listOf(401 to "Key", 403 to "权限", 429 to "受限", 503 to "503")) {
+        for ((status, expected) in listOf(401 to "密钥", 403 to "权限", 429 to "受限", 503 to "503")) {
             server.enqueue(MockResponse().setResponseCode(status)
                 .setHeader("Retry-After", "0").setBody("RAW_PROVIDER_ERROR $KEY"))
             assertTrue(failure { search() }.contains(expected))

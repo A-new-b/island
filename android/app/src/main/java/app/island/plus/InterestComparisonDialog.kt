@@ -31,22 +31,22 @@ internal fun InterestComparisonDialog(profile: Profile, close: () -> Unit) {
                 snapshot.count < 2 -> Text("还没有两条能对比的作品。等自动学习档有了更多真实推荐再来试试。")
                 !snapshot.changed -> Text("对比了 ${snapshot.count} 条，参考导入兴趣前后，前 ${snapshot.a.size} 条和顺序都一样。这个结果只针对当前列表。")
                 else -> key(reveal) {
-                    val with = if (snapshot.importedFirst) "A" else "B"
+                    val with = if (snapshot.importedFirst) "甲" else "乙"
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (reveal) {
                             Text("你的选择 · $vote", fontWeight = FontWeight.Bold)
-                            Text("$with 组参考了已导入的兴趣，另一组保留了相同的行为偏好和排除条件。")
+                            Text("${with}组参考了已导入的兴趣，另一组保留了相同的行为偏好和排除条件。")
                             Text("只比较本机排序。选择不会改变推荐，也不会被保存或上传。", style = MaterialTheme.typography.bodySmall)
                         } else {
                             Text("同样的 ${snapshot.count} 条作品，比较两种顺序的前 ${snapshot.a.size} 条。只在本机计算，不用 AI 次数。")
                         }
-                        Group("A", snapshot.a)
-                        Group("B", snapshot.b)
+                        Group("甲", snapshot.a)
+                        Group("乙", snapshot.b)
                         if (!reveal) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                for (name in listOf("A 组", "B 组")) {
-                                    Button({ vote = name }, Modifier.weight(1f)) { Text("选 $name") }
+                                for (name in listOf("甲组", "乙组")) {
+                                    Button({ vote = name }, Modifier.weight(1f)) { Text("选$name") }
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -69,7 +69,7 @@ private fun Group(label: String, items: List<Work>) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(14.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("$label 组", fontWeight = FontWeight.Bold, color = colors.primary)
+        Text("${label}组", fontWeight = FontWeight.Bold, color = colors.primary)
         items.forEachIndexed { i, w ->
             Text("${i + 1}. ${w.title}  ·  ${w.source}", style = MaterialTheme.typography.bodyMedium)
         }

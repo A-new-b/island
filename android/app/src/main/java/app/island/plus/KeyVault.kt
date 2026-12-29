@@ -36,7 +36,7 @@ class KeyVault(context: Context) {
     }
 
     fun save(key: String) = synchronized(lock) {
-        require(key.isNotBlank()) { "请输入有效的 Key" }
+        require(key.isNotBlank()) { "请输入有效的百炼密钥" }
         try {
             val secret = store().getKey(ALIAS, null) as? SecretKey ?: generateKey()
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -57,7 +57,7 @@ class KeyVault(context: Context) {
             }
             Os.rename(pending.path, file.path)
         } catch (_: Exception) {
-            throw IllegalStateException("本机加密保存失败，请重新设置 Key")
+            throw IllegalStateException("本机加密保存失败，请重新设置密钥")
         } finally {
             pending.delete()
         }
@@ -74,7 +74,7 @@ class KeyVault(context: Context) {
                 check(removed && discarded)
             }
         } catch (_: Exception) {
-            throw IllegalStateException("未能完全清除本机 Key，请重试")
+            throw IllegalStateException("未能完全清除本机密钥，请重试")
         }
     }
 

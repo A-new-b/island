@@ -133,7 +133,7 @@ internal class ImportController(
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (request == revision) ui = u.copy(busy = false,
-                    notice = if (stars && e is IOException) e.message.orEmpty().take(128).ifBlank { "暂时无法读取公开 Star。" }
+                    notice = if (stars && e is IOException) e.message.orEmpty().take(128).ifBlank { "暂时无法读取 GitHub 公开收藏。" }
                     else "暂时无法读取，请检查内容或换成作品链接。").sync()
             } finally {
                 if (request == revision) task = null

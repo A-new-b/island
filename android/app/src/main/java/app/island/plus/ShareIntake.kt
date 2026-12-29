@@ -129,7 +129,7 @@ object ShareIntake {
             if (truncated) add("文本超过 32,768 字符，已略过超出部分和不完整的行。")
             if (oversized > 0) add("已跳过 ${oversized} 行超过 4,096 字符的内容。")
             if (overflow > 0) add("最多预览 100 条，其余请分批粘贴。")
-            if (badLinks > 0) add("已跳过 ${badLinks} 条非作品或不支持的链接，请使用 HTTPS 原作地址。")
+            if (badLinks > 0) add("已跳过 ${badLinks} 条非作品或不支持的链接，请从作品页复制完整的安全链接。")
             if (skipped > badLinks + oversized + overflow) add("已跳过无法辨认的文字或分享附言。")
             if (items.any { it.id.startsWith("local:short:") }) add("短链未展开，仅可手动标注兴趣。")
             if (items.any { it.id.startsWith("local:folder:") }) add("收藏夹仅作一条线索，未读取夹内作品。")

@@ -13,7 +13,7 @@ object Demo {
         Work(
             "https://sspai.com/post/86358",
             "从产品经理到独立开发者", "编程", "亲历故事",
-            "Kenny 讲述自学编程、独立完成两款 App 的经历，以及从想法走到产品的过程。",
+            "Kenny 讲述自学编程、独立完成两款应用的经历，以及从想法走到产品的过程。",
             "mac", demo = true
         ),
         Work(

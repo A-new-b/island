@@ -150,7 +150,7 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
     ): T {
         val token = key.trim()
         require(token.isNotEmpty() && token.length <= 512 && token.all { it.code in 33..126 }) {
-            "请检查北京地域的百炼 Key。"
+            "请检查北京地域的百炼密钥。"
         }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", prompt))
@@ -217,10 +217,10 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
 
     private fun readOutput(response: Response): JSONObject {
         if (!response.isSuccessful) throw Problem(when (response.code) {
-            401 -> "Key 无效，请确认使用北京地域的百炼 Key。"
+            401 -> "密钥无效，请确认使用的是北京地域的百炼密钥。"
             403 -> "百炼拒绝访问，请检查模型权限与余额。"
             429 -> "百炼调用受限，请检查额度或稍后再试。"
-            else -> "百炼服务请求失败（HTTP " + response.code + "）。"
+            else -> "百炼请求失败（错误码 " + response.code + "），请稍后再试。"
         })
         val body = response.body?.source() ?: throw Problem("百炼没有返回数据。")
         if (body.request(1_048_577L)) throw Problem("百炼回复过长，请缩小范围。")

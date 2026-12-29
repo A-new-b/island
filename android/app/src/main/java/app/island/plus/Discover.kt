@@ -85,7 +85,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
         }.collect { vm.visibleCard = it }
     }
     DisposableEffect(Unit) { onDispose { vm.visibleCard = null } }
-    val readable = !saved && s.real && !vm.chat && !vm.access && vm.imports.ui == null && vm.related == null
+    val readable = !saved && s.real && !vm.chat && !vm.access && vm.imports.ui == null &&
+        vm.related == null && vm.tutorial == null
     LaunchedEffect(scroll, keys, readable) {
         if (!readable) return@LaunchedEffect
         snapshotFlow {
@@ -119,7 +120,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 }
             }
     }
-    val eligible = !saved && !searching && !vm.chat && !vm.access && vm.imports.ui == null && vm.related == null && !filter && !vm.busy &&
+    val eligible = vm.tutorial == null && !saved && !searching && !vm.chat && !vm.access && vm.imports.ui == null && vm.related == null && !filter && !vm.busy &&
         Browse.mayExtend(p) && vm.pending == null && (!s.real || p.reserve.isNotEmpty() || s.automatic && !p.autoClaimed)
     val tail = list.lastOrNull()?.takeIf { eligible }?.let {
         FeedAdvance.Tail(s.slot, p.batch, it.id, p.source, p.format, p.topic, p.query)
@@ -194,7 +195,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                     .heightIn(min = 48.dp).padding(horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     if (s.real) {
-                                        Text(if (vm.hasKey) "今日 ${vm.used}/${s.limit} ›" else "补填 Key ›",
+                                        Text(if (vm.hasKey) "今日 ${vm.used}/${s.limit} ›" else "补填密钥 ›",
                                             fontSize = 12.sp, color = color.primary, fontWeight = FontWeight.SemiBold)
                                     } else if (LocalCompact.current) {
                                         Column {
