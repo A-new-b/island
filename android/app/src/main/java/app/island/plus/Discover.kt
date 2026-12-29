@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
@@ -63,8 +64,6 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     val start = anchor.indexIn(keys)
     val scroll = rememberLazyListState(start, anchor.offset.coerceAtLeast(0))
     val latestKeys by rememberUpdatedState(keys)
-    val latestCount by rememberUpdatedState(list.size)
-    val finding by rememberUpdatedState(searching)
     // Freeze the most visible card when chat opens, even if the keyboard resizes the list.
     LaunchedEffect(scroll, list) {
         snapshotFlow {
@@ -95,10 +94,47 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 if (!moving && moved) {
                     moved = false
                     vm.anchor(s.slot, s.tab, position())
-                    val last = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    if (!saved && !finding && last >= latestCount - 1 && latestCount > 0) vm.loadMore(true)
                 }
             }
+    }
+    val eligible = !saved && !searching && !vm.chat && !vm.busy &&
+        !p.exhausted && vm.pending == null && (!s.real || s.automatic)
+    val tail = list.lastOrNull()?.takeIf { eligible }?.let {
+        FeedAdvance.Tail(s.slot, p.batch, it.id, p.source, p.format, p.topic, p.query)
+    }
+    LaunchedEffect(scroll, tail, keys, s.gull) {
+        val policy = vm.feedAdvance
+        fun sample(): FeedAdvance.Sample? {
+            val t = tail ?: return null
+            val info = scroll.layoutInfo
+            if (info.totalItemsCount != list.size + 2) return null
+            val last = info.visibleItemsInfo.lastOrNull { it.index in 1..list.size }?.index ?: 0
+            return FeedAdvance.Sample(t, list.size, scroll.firstVisibleItemIndex,
+                scroll.firstVisibleItemScrollOffset, last)
+        }
+        var active: DragInteraction.Start? = null
+        try {
+            scroll.interactionSource.interactions.collect { event ->
+                when (event) {
+                    is DragInteraction.Start -> {
+                        active = event
+                        vm.touched()
+                        policy.begin(sample())
+                    }
+                    is DragInteraction.Cancel -> if (active === event.start) {
+                        active = null
+                        policy.cancel()
+                    }
+                    is DragInteraction.Stop -> if (active === event.start) {
+                        active = null
+                        if (policy.finish(sample(), scroll.lastScrolledForward)) vm.loadMore(true)
+                    }
+                    else -> Unit
+                }
+            }
+        } finally {
+            if (active != null) policy.cancel()
+        }
     }
     val color = MaterialTheme.colorScheme
     val filtering = p.source != "全部" || p.topic != "全部" || p.format != "全部"

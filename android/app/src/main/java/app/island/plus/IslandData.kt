@@ -17,7 +17,8 @@ data class Work(
     fun bookmark() = copy(reason = "", topic = "", style = "", photo = "lake")
 }
 
-@Serializable data class Line(val text: String, val mine: Boolean, val gull: Boolean = false, val local: Boolean = false)
+@Serializable data class Line(val text: String, val mine: Boolean, val gull: Boolean = false,
+                              val local: Boolean = false, val scope: String = "")
 @Serializable data class Anchor(val key: String = "", val index: Int = 0, val offset: Int = 0, val opened: String = "") {
     fun indexIn(keys: List<String>) = keys.indexOf(key).takeIf { it >= 0 } ?: index.coerceIn(keys.indices)
 }
@@ -70,12 +71,14 @@ data class Profile(
     }
 
     fun rank(candidates: List<Work>, auto: Boolean, intent: String = query): List<Work> {
+        val guard = DemoMatch(intent)
         val scores = if (auto) weights() else emptyMap()
         val bans = avoid.split('、', '，', ',', '\n', '；').map(String::trim).filter(String::isNotBlank)
         return candidates.distinctBy { it.id }.filter { w ->
-            w.id !in hidden && bans.none { term -> listOf(w.title, w.style, w.topic).any { it.contains(term, true) } }
+            w.id !in hidden && !guard.excludes(w) &&
+                bans.none { term -> listOf(w.title, w.style, w.topic).any { it.contains(term, true) } }
         }.sortedByDescending { w ->
-            val match = if (w.topic.isNotBlank() && intent.contains(w.topic, true)) 60 else 0
+            val match = if (guard.boosts(w.topic)) 60 else 0
             val interest = if (w.topic.isNotBlank() && wish.contains(w.topic, true)) 5 else 0
             match + interest + (scores[w.topic] ?: 0) - (if (w.style in less) 18 else 0)
         }

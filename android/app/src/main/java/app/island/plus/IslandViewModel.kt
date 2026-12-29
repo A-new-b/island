@@ -28,6 +28,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var access by mutableStateOf(false)
     var chat by mutableStateOf(false)
+    val feedAdvance = FeedAdvance()
     var visibleCard: Work? = null
     private var chatCard: Work? = null
     fun beginChat() {
@@ -127,6 +128,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun swapPet() = change(state.copy(gull = !state.gull))
     fun cancel() {
+        feedAdvance.cancel()
         generation++
         running?.cancel()
         running = null
@@ -208,6 +210,10 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ask(text: String, search: Boolean): Boolean {
         if (busy || !ready || configuring || text.isBlank()) return false
+        if ((key.isNotBlank() && text.contains(key)) || Regex("(?i)sk-[A-Za-z0-9_-]{12,}").containsMatchIn(text)) {
+            notifyUser("这段话可能含有 Key，请删去后重试")
+            return false
+        }
         touched()
         if (!search && CardExplanation.recognizes(text)) {
             val p = state.profile
@@ -249,23 +255,20 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         if (s.real && !hasKey) { if (!daily) access = true;return }
         if (s.real && used >= s.limit) { notifyUser("今天的 AI 次数已用完，可查看缓存或调整上限");return }
         val ticket = ++generation
-        val history = p.messages.filterNot { it.local }.takeLast(6).map { it.text }
+        val history = if (fromChat) Dialogue.history(p, text, search) else emptyList()
         val token = key
         val query = if (append && text.isNotBlank()) "$text。请补充其他作品，避开刚才列出的内容。" else text
         val match = DemoMatch(text)
         val topic = match.positiveTopic
-        if (fromChat) {
-            var next = p.copy(messages = (p.messages + Line(text, true)).takeLast(60))
-            if (topic != null) next = next.note(s.auto, Signal(topic, "对话", 1))
-            update(next)
-        }
+        if (fromChat) update(Dialogue.begin(p, text))
         busy = true
         pending = null
         running = viewModelScope.launch {
             fun current() = generation == ticket && state.slot == s.slot
-            fun addReply(reply: String) {
-                val now = state.profile
-                update(now.copy(messages = (now.messages + Line(reply, false, s.gull)).takeLast(60)))
+            fun addReply(reply: String, success: Boolean = false) {
+                var next = Dialogue.end(state.profile, text, reply, s.gull, search, accepted = success && s.real)
+                if (success && topic != null) next = next.note(s.auto, Signal(topic, "对话", 1))
+                update(next)
             }
             val charge: () -> Unit = {
                 if (!budget.reserve(s.limit)) throw IllegalStateException("今天的 AI 次数已用完")
@@ -279,7 +282,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     } else withContext(Dispatchers.IO) {
                         Bailian.chat(token, text, p.memories.takeLast(4).joinToString(), history, s.gull, charge)
                     }
-                    if (current()) addReply(msg)
+                    if (current()) addReply(msg, success = true)
                     return@launch
                 }
                 val candidates = if (s.real) withContext(Dispatchers.IO) {
@@ -311,7 +314,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     batch = now.batch + 1, exhausted = (!s.real && fresh.size <= 6) || feed.size >= 300))
                 if (!append) scrollToken++
                 if (fromChat) {
-                    addReply("为你挑出 ${batch.size} 条${if (s.real) "作品" else "演示作品"}，已经放在发现页。")
+                    addReply("为你挑出 ${batch.size} 条${if (s.real) "作品" else "演示作品"}，已经放在发现页。", success = true)
                     chat = false
                     tab(0)
                 }

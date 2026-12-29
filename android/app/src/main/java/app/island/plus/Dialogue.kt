@@ -1,0 +1,46 @@
+package app.island.plus
+
+/**
+ * The transcript is for the reader. Only complete, acknowledged turns are eligible
+ * for the next related request. Old snapshots have no acknowledgement and stay local.
+ */
+internal object Dialogue {
+    private const val CHAT = "chat"
+    private const val SEARCH = "search"
+    private val followUp = Regex("^(?:再|接着|继续|换一批|还有|只要|只看|刚才|刚刚|上面|这些|那就|这个|其中|同样|类似|能不能再|不要|避开|排除|改成|限定|补充)")
+    private val reset = Regex("^(?:换个话题|换个新话题|新问题|新话题|从头开始|重新开始|另一个问题|下一题)")
+
+    fun begin(p: Profile, text: String): Profile =
+        p.copy(messages = (p.messages + Line(text, mine = true, local = true)).takeLast(60))
+
+    fun end(p: Profile, question: String, reply: String, gull: Boolean, search: Boolean, accepted: Boolean): Profile {
+        val lines = p.messages
+        val last = lines.lastOrNull()
+        if (last == null || !last.mine || !last.local || last.text != question) return p
+        val purpose = if (!accepted) "" else if (search) SEARCH else CHAT
+        val asked = last.copy(local = !accepted, scope = purpose)
+        val answered = Line(reply, mine = false, gull = gull, local = !accepted, scope = purpose)
+        return p.copy(messages = (lines.dropLast(1) + asked + answered).takeLast(60))
+    }
+
+    fun history(p: Profile, text: String, search: Boolean): List<String> {
+        val current = text.trim()
+        if (current.isEmpty() || reset.containsMatchIn(current)) return emptyList()
+        if (search && !followUp.containsMatchIn(current)) return emptyList()
+        val purpose = if (search) SEARCH else CHAT
+        val results = mutableListOf<String>()
+        var i = p.messages.lastIndex
+        while (i > 0 && results.size < 4) {
+            val answer = p.messages[i]
+            val question = p.messages[i - 1]
+            if (answer.local || question.local || answer.mine || !question.mine ||
+                answer.scope != purpose || question.scope != purpose) break
+            if (!search) results.add(answer.text)
+            results.add(question.text)
+            if (search && !followUp.containsMatchIn(question.text.trim())) break
+            if (reset.containsMatchIn(question.text.trim())) break
+            i -= 2
+        }
+        return results.reversed()
+    }
+}

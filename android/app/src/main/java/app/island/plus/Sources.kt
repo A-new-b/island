@@ -159,6 +159,8 @@ object Sources {
         if (path.any { it in excludedPages } || u.queryParameterNames.any { it.lowercase() in queryPages }) return null
         val last = path.lastOrNull()
         val postId = u.singleQuery("p") ?: if (last == "article" || last == "post") u.singleQuery("id") else null
+        if (postId == null && path.size in 1..3 && path.first().matches(Regex("(?:19|20)[0-9]{2}")) &&
+            path.drop(1).all { it.matches(Regex("[0-9]{1,2}")) }) return null
         if (last == null || last in indexPages || last.isBlank()) {
             if (postId == null || !positive.matches(postId)) return null
         }
