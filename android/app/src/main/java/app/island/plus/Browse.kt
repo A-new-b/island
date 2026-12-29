@@ -17,6 +17,9 @@ data class ReturnList(
 
 fun Profile.filters() = listOf(source, format, topic).filterNot { it == "全部" }.joinToString(" · ")
 
+internal fun Anchor.canReturnTo(items: List<Work>, hidden: Set<String>): Boolean =
+    if (index == 0) items.isNotEmpty() else key !in hidden && items.any { it.id == key }
+
 fun Profile.resumeList(): Profile {
     val r = previous ?: return this
     return copy(feed = r.feed, query = r.query, home = r.home, homeSearch = r.keyword,

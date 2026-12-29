@@ -52,8 +52,7 @@ fun Conversation(
     onClear: () -> Unit,
     onCancel: () -> Unit,
     startSearch: Boolean = false,
-    filters: String = "",
-    sourceFilter: String = "全部",
+    profile: Profile = Profile(),
     initialDraft: String = "",
     onSendUnfiltered: (String) -> Boolean = { false },
     conflict: String? = null,
@@ -63,7 +62,7 @@ fun Conversation(
     val focus = LocalFocusManager.current
     val name = if (gull) "远航海鸥" else "守塔猫"
     val other = if (gull) "守塔猫" else "远航海鸥"
-    val scope = filters.trim()
+    val scope = profile.resumeList().filters()
     var search by rememberSaveable(startSearch, initialDraft) {
         mutableStateOf(startSearch || !conflict.isNullOrBlank())
     }
@@ -78,8 +77,11 @@ fun Conversation(
     val requested = remember(search, draft, messages) {
         if (search && draft.length <= 600) RequestedSource.forTurn(messages, draft) else null
     }
-    val mismatch = !unfiltered && RequestedSource.conflicts(sourceFilter, requested)
-    val allowed = !busy && !mismatch && (!exhausted || local) && draft.isNotBlank() && draft.length <= limit
+    val mismatch = remember(profile, search, draft, unfiltered) {
+        if (search && draft.isNotBlank() && draft.length <= 600)
+            SearchLimits.draft(profile, draft, unfiltered) else null
+    }
+    val allowed = !busy && mismatch == null && (!exhausted || local) && draft.isNotBlank() && draft.length <= limit
     val send: () -> Unit = {
         val message = draft.trim()
         if (allowed && message.isNotEmpty()) {
@@ -241,7 +243,12 @@ fun Conversation(
         AlertDialog(
             onDismissRequest = { toRemember = null },
             title = { Text("记为本档案的长期偏好？") },
-            text = { Text(sentence, Modifier.verticalScroll(rememberScrollState())) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(sentence)
+                Spacer(Modifier.height(12.dp))
+                Text("找作品时会附上本档最近 4 条记忆的摘要。闲聊时，用「按我的偏好」开头才附上记忆。请勿保存隐私信息。",
+                    style = MaterialTheme.typography.bodySmall)
+            } },
             confirmButton = { TextButton(onClick = { toRemember = null; onRemember(sentence) }) { Text("确认记住") } },
             dismissButton = { TextButton(onClick = { toRemember = null }) { Text("取消") } }
         )
@@ -275,13 +282,14 @@ private fun ChatModes(search: Boolean, enabled: Boolean, onChange: (Boolean) -> 
 @Composable
 private fun SearchScope(
     scope: String, ignoreOnce: Boolean, busy: Boolean, conflict: String?,
-    requested: String?, mismatch: Boolean,
+    requested: String?, mismatch: String?,
     onToggle: () -> Unit, onRelax: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     if (scope.isEmpty()) {
         Text(
-            if (requested == null) "范围 · 全部来源、形式和主题" else "本次只找 $requested · 返回时恢复原列表",
+            if (mismatch != null) "$mismatch，请调整要求后再发送"
+            else if (requested == null) "范围 · 全部来源、形式和主题" else "本次只找 $requested · 返回时恢复原列表",
             Modifier.padding(vertical = 6.dp), color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
@@ -290,7 +298,7 @@ private fun SearchScope(
             Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(
                     when {
-                        mismatch -> "筛选为 $scope，要求是 $requested"
+                        mismatch != null -> mismatch
                         ignoreOnce && requested != null -> "本次只找 $requested"
                         ignoreOnce -> "仅这次忽略 · $scope"
                         requested != null && !scope.contains(requested) -> "本次只找 $requested · $scope"
@@ -299,8 +307,12 @@ private fun SearchScope(
                     color = colors.primary, style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (ignoreOnce || mismatch) Text(
-                    if (mismatch) "先忽略筛选或修改要求，尚未发送" else "保留明确排除项，原筛选不变",
+                if (ignoreOnce || mismatch != null) Text(
+                    when {
+                        mismatch == null -> "保留明确排除项，原筛选不变"
+                        ignoreOnce -> "请调整要求或偏好，尚未发送"
+                        else -> "先忽略筛选或修改要求，尚未发送"
+                    },
                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
                 )
             }

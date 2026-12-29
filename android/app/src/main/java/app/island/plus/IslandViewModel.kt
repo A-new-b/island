@@ -358,6 +358,10 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseFilter(source: String, format: String, topic: String, reset: Boolean = false) {
         val current = state.profile
         if (!reset && current.source == source && current.format == format && current.topic == topic) return
+        if (!reset) SearchLimits.conflict(source, format, current.query, avoid = current.avoid)?.let {
+            notifyUser("$it，请调整筛选")
+            return
+        }
         cancel()
         val p = state.profile.copy(source = source, format = format, topic = topic, exhausted = false,
             home = Anchor(), autoClaimed = false, homeSearch = null)
@@ -413,9 +417,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ask(text: String, search: Boolean, ignoreOnce: Boolean = false): Boolean {
         if (busy || !ready || configuring || text.isBlank()) return false
-        if (search && !ignoreOnce && RequestedSource.conflicts(state.profile.resumeList().source,
-                RequestedSource.forTurn(state.profile.messages, text))) {
-            notifyUser("指定平台与当前筛选不同，点「忽略一次」再发送")
+        if (search) SearchLimits.draft(state.profile, text, ignoreOnce)?.let {
+            notifyUser("$it，请调整后再发")
             return false
         }
         if (PrivateText.suspect(text, key)) {
@@ -440,6 +443,10 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val s = state
         val p = s.profile
         if (related != null || imports.ui != null || s.tab != 0 || busy || !Browse.mayExtend(p) || pending != null || chat || access || p.homeSearch != null) return
+        SearchLimits.conflict(p.source, p.format, p.query, avoid = p.avoid)?.let {
+            if (!automatic) notifyUser("$it，已停止续看")
+            return
+        }
         if (s.real) {
             Browse.cached(p)?.let {
                 update(it)
@@ -479,6 +486,10 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             else -> RequestedSource.read(text)
         }
         val p = if (search && fromChat) s.profile.forQuestion(requested, ignoreOnce) else s.profile
+        if (search) SearchLimits.conflict(p.source, p.format, text, requested, p.avoid)?.let {
+            if (!daily && !prefetch) notifyUser("$it，请调整筛选或查找要求")
+            return
+        }
         if (s.real && !hasKey) { if (!daily) access = true;return }
         if (s.real && used >= s.limit) { notifyUser("今天的 AI 次数已用完，可查看缓存或调整上限");return }
         val ticket = ++generation
@@ -511,14 +522,14 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                         if (s.gull) "海风正好，想出航去看看什么？切到「找作品」，我可以从演示选集里挑几条。"
                         else "我在灯塔下听着呢。现在是本地演示，可以试试找摄影、编程或生活作品。"
                     } else withContext(Dispatchers.IO) {
-                        Bailian.chat(token, text, p.memories.takeLast(4).joinToString(), history, s.gull, charge)
+                        Bailian.chat(token, text, Dialogue.background(p, text), history, s.gull, charge)
                     }
                     if (current()) addReply(msg, success = true)
                     return@launch
                 }
                 val candidates = if (s.real) withContext(Dispatchers.IO) {
                     val continuing = if (append) p.feed.takeLast(Browse.BATCH).map { it.title } else null
-                    Bailian.candidates(token, text, p.preference(s.auto), p.source, history, continuing, charge)
+                    Bailian.candidates(token, text, p.preference(s.auto), requested ?: p.source, history, continuing, charge)
                 } else { delay(180); Demo.items }
                 if (!current()) return@launch
                 val now = if (fromChat) state.profile.forQuestion(requested, ignoreOnce) else state.profile

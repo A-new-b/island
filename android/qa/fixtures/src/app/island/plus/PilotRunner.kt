@@ -60,6 +60,19 @@ class PilotRunner : Instrumentation() {
                         check(dao.readable().single().body == null)
                         IslandDb.get(ctx).clearAllTables()
                     }
+                    "capacity" -> {
+                        check(vault.load() == null)
+                        IslandDb.get(ctx).clearAllTables()
+                        val seeds = (1..239).map { i ->
+                            InterestSeed("fixture:$i", "本地测试 $i", "文字", tags = listOf("测试主题"))
+                        }
+                        val old = seeds.chunked(100).mapIndexed { i, rows ->
+                            InterestBatch("fixture$i", 1704067200000L + i * 86400000L, rows)
+                        }.reversed()
+                        val simulated = IslandState(tab = 2).seeded().withImports(old)
+                        dao.put(LocalFormat.encode(simulated))
+                        check(LocalFormat.decode(dao.all()).learning.interests.sumOf { it.items.size } == 239)
+                    }
                     "comparison" -> {
                         check(vault.load() == null)
                         IslandDb.get(ctx).clearAllTables()

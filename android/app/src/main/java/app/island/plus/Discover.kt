@@ -292,16 +292,21 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
         var source by remember { mutableStateOf(p.source) }
         var format by remember { mutableStateOf(p.format) }
         var topic by remember { mutableStateOf(p.topic) }
+        val issue = remember(source, format, p.query, p.avoid) {
+            SearchLimits.conflict(source, format, p.query, avoid = p.avoid)
+        }
         AlertDialog(onDismissRequest = { filter = false }, title = { Text("筛选作品") }, containerColor = color.surface,
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Options("来源", platforms, source) { source = it }
                     Options("形式", formats, format) { format = it }
                     Options("话题", topics, topic) { topic = it }
-                    Text("同时用于列表和下次找作品。筛选本身不消耗 AI 次数。", style = MaterialTheme.typography.bodySmall)
+                    if (issue == null) Text("同时用于列表和下次找作品。筛选本身不消耗 AI 次数。", style = MaterialTheme.typography.bodySmall)
+                    else Text("$issue。请修改条件或结束本次查找。", color = color.error, style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { filter = false;vm.chooseFilter(source, format, topic) }) { Text("应用") } },
+            confirmButton = { TextButton(enabled = issue == null,
+                onClick = { filter = false;vm.chooseFilter(source, format, topic) }) { Text("应用") } },
             dismissButton = { TextButton(onClick = { filter=false;vm.chooseFilter("全部","全部","全部") }) { Text("重置") } })
     }
     selected?.let { w ->

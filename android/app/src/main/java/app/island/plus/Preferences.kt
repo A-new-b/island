@@ -284,7 +284,7 @@ private fun MemoryPanel(p: Profile, save: (Profile) -> Unit, close: () -> Unit, 
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 item {
                     Text(if (p.memories.isEmpty()) "还没有记住的事。和伙伴聊天时，点「记为长期偏好」可保留这条要求。"
-                        else "两位伙伴共用本档记忆。删除记忆会保留原对话。")
+                else "两位伙伴共用本档记忆。找作品会参考近期记忆，闲聊时可用「按我的偏好」开头。删除记忆会保留原对话。")
                 }
                 items(p.memories.asReversed()) { memory ->
                     RecordRow(memory, "删除") { save(p.copy(memories = p.memories - memory)) }

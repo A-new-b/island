@@ -215,11 +215,13 @@ class MainActivity : ComponentActivity() {
                     // A re-tap can be undone while the same list is open. No jump on ordinary tab switches.
                     val anchor = if (s.tab == 1) p.saved else p.home
                     val items = if (s.tab == 1) s.bookmarks else p.feed
-                    var back by remember(s.slot, s.tab, items, p.hidden, p.filters(), p.homeSearch, p.savedSearch) {
+                    var back by remember(s.slot, s.tab, items.firstOrNull()?.id, p.query, p.filters(), p.homeSearch, p.savedSearch) {
                         mutableStateOf<Anchor?>(null)
                     }
                     val lower = anchor.index > 0 || anchor.offset > 0
-                    LaunchedEffect(lower) { if (lower) back = null }
+                    LaunchedEffect(lower, items, p.hidden) {
+                        if (lower || back?.canReturnTo(items, if (s.tab == 0) p.hidden.keys else emptySet()) == false) back = null
+                    }
                     listOf("发现","收藏","偏好").forEachIndexed { i, label ->
                         val active = s.tab == i
                         val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -247,8 +249,7 @@ class MainActivity : ComponentActivity() {
                     { vm.cancel(); vm.chat = false }, vm::swapPet, { text, search -> vm.ask(text, search) },
                     vm::remember,
                     { vm.cancel();vm.update(p.copy(messages = emptyList())) }, vm::cancel,
-                    startSearch = vm.startSearch, filters = p.resumeList().filters(),
-                    sourceFilter = p.resumeList().source, initialDraft = vm.initialDraft,
+                    startSearch = vm.startSearch, profile = p, initialDraft = vm.initialDraft,
                     onSendUnfiltered = { vm.ask(it, search = true, ignoreOnce = true) },
                     conflict = vm.conflict?.label, onRelax = vm::relax)
             }
@@ -313,7 +314,7 @@ private fun AccessDialog(vm: IslandViewModel) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("阿里云百炼 · 北京地域 · Qwen Flash", fontWeight = FontWeight.SemiBold)
-                Text("找作品会发送本次要求、偏好摘要和相关对话。闲聊只发送必要上下文。模型和联网搜索均可能计费。演示模式不调用模型。", fontSize = 13.sp, lineHeight = 19.sp)
+                Text("找作品会发送本次要求、偏好摘要和相关对话。闲聊会带最近对话，用「新话题」开头可跳过。用「按我的偏好」开头才附带本档近期记忆。模型和搜索均可能计费，演示不调用模型。", fontSize = 13.sp, lineHeight = 19.sp)
                 OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), enabled = !busy,
                     label = { Text(if (vm.hasKey) "Key 已配置，留空沿用" else "百炼 API Key") },
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),

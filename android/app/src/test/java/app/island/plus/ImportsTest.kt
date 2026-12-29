@@ -109,6 +109,33 @@ class ImportsTest {
         assertEquals(0, requests)
     }
 
+    @Test fun makingSpaceDoesNotDiscardTheLastEditedPreviewOrRereadStars() = runBlocking {
+        val old = (1..239).map(::seed).chunked(100).mapIndexed { i, rows -> InterestBatch("old$i", i.toLong(), rows) }
+        var s = IslandState().seeded().withImports(old)
+        var requests = 0
+        val vm = ImportController(this, { s }, { s = it }, { fail() },
+            readPage = { _, _ -> requests++; StarsPage(listOf(seed(300), seed(301)), false) },
+            worker = Dispatchers.Unconfined)
+        vm.start()
+        vm.act(InterestAction.Tab(1))
+        vm.act(InterestAction.Username("public-test"))
+        vm.act(InterestAction.Preview)
+        yield()
+        vm.act(InterestAction.Tags(seed(301).id, listOf("夜间肖像")))
+        vm.act(InterestAction.Confirm)
+        val held = vm.ui!!.preview
+        assertEquals(listOf("夜间肖像"), held.single().tags)
+        assertEquals(0, Imports.plan(vm.ui!!).room)
+        vm.act(InterestAction.Undo("old2"))
+        assertEquals(39, Imports.plan(vm.ui!!).room)
+        assertEquals(held, vm.ui!!.preview)
+        assertTrue(vm.ui!!.previewing)
+        vm.act(InterestAction.Confirm)
+        assertEquals(held.single().tags, s.learning.interests.first().items.single().tags)
+        assertEquals(202, s.learning.interests.sumOf { it.items.size })
+        assertEquals(1, requests)
+    }
+
     @Test fun explicitPublicPagesPreserveEditsAndDoNotReviveRemovals() = runBlocking {
         var s = IslandState()
         val requested = mutableListOf<Int>()

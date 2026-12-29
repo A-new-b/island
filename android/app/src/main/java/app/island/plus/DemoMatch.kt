@@ -64,6 +64,11 @@ class DemoMatch(text: String) {
 
     /** Live recommendation guard. Never infer an exclusion from a missing positive match. */
     fun excludes(work: Work): Boolean = bans.any { it.matches(work) }
+    internal fun blockedRanges(avoid: String): (String, String) -> Boolean {
+        val rules = bans + avoid.split('、', '，', ',', '\n', '；').map(String::trim)
+            .filter(String::isNotBlank).map { Exclusion(it.lowercase()) }
+        return { source, kind -> rules.any { it.blocksRange(source, kind) } }
+    }
     fun avoidList(terms: List<String>): (Work) -> Boolean {
         val rules = terms.map { Exclusion(it.lowercase()) }
         return { work -> rules.any { it.matches(work) } }
@@ -91,6 +96,10 @@ class DemoMatch(text: String) {
         private val term = if (site == null) raw else raw.drop(site.length).trim().removePrefix("上的").removePrefix("的").trim()
 
         fun blocksTopic(topic: String) = source == null && mentions(topic, term)
+
+        fun blocksRange(platform: String, kind: String) =
+            (source == null || source == platform) &&
+                ((term.isEmpty() && source != null) || formats[term] == kind)
 
         fun matches(work: Work): Boolean {
             if (source != null && work.source != source) return false

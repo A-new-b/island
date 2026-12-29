@@ -160,6 +160,26 @@ class BailianTest {
         }
     }
 
+    @Test fun onlyAnExplicitRequestIncludesSavedPreferencesInChat() = runBlocking {
+        val old = "藏在灰鲸花园里的小径"
+        val saved = "只想看建筑摄影"
+        val start = Profile(memories = listOf(old, "春天", "山路", "夜景", saved))
+        val p = Dialogue.end(Dialogue.begin(start, "上次讨论"), "上次讨论", "回答", false, false, true)
+        for (message in listOf("解释月食", "新话题，解释月食", "新话题，按我的偏好讲", "不要按我的偏好", "按我的偏好给两个方向")) {
+            server.enqueue(answer("明白了"))
+            client.chat(KEY, message, Dialogue.background(p, message), Dialogue.history(p, message, false), false)
+            val body = JSONObject(server.takeRequest().body.readUtf8())
+            val content = body.getJSONObject("input").getJSONArray("messages").getJSONObject(1).getString("content")
+            val data = JSONObject(content)
+            assertFalse(old in content)
+            assertEquals(message.startsWith("按我的偏好"), saved in data.getString("相关背景"))
+            if (message.startsWith("新话题")) {
+                assertEquals(0, data.getJSONArray("最近对话").length())
+                assertEquals("", data.getString("相关背景"))
+            }
+        }
+    }
+
     @Test fun oneOffPlatformControlsTheSentSiteAndFiltersTheReturnedReferences() = runBlocking {
         val inputs = listOf(
             Triple("只找 GitHub 开源阅读器", "github.com", "https://github.com/example/open-reader"),

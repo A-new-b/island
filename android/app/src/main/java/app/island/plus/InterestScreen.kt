@@ -38,9 +38,11 @@ import java.time.format.DateTimeFormatter
 fun InterestScreen(ui: InterestUi, onAction: (InterestAction) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
+    var managing by rememberSaveable(ui.previewing) { mutableStateOf(false) }
     val back = {
         focus.clearFocus()
-        onAction(if (ui.busy) InterestAction.Cancel else InterestAction.Back)
+        if (managing) managing = false
+        else onAction(if (ui.busy) InterestAction.Cancel else InterestAction.Back)
     }
     BackHandler(onBack = back)
     Surface(Modifier.fillMaxSize().semantics { paneTitle = "导入兴趣" }, color = colors.background) {
@@ -50,12 +52,13 @@ fun InterestScreen(ui: InterestUi, onAction: (InterestAction) -> Unit) {
                 IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (ui.busy) "取消读取" else "返回")
                 }
-                Text(if (ui.previewing) "预览兴趣" else "导入兴趣", Modifier.weight(1f).semantics { heading() },
+                val title = if (managing) "管理旧批次" else if (ui.previewing) "预览兴趣" else "导入兴趣"
+                Text(title, Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (ui.busy) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     TextButton(onClick = back) { Text("取消") }
-                } else if (ui.previewing) {
+                } else if (ui.previewing && !managing) {
                     Hint("共 ${ui.preview.size} 条")
                 }
             }
@@ -79,16 +82,22 @@ fun InterestScreen(ui: InterestUi, onAction: (InterestAction) -> Unit) {
                         }
                     }
                 }
-                if (ui.notice.isNotBlank()) {
+                if (ui.notice.isNotBlank() && !managing) {
                     Text(ui.notice, Modifier.fillMaxWidth().padding(top = 8.dp)
                         .heightIn(max = 92.dp).verticalScroll(rememberScrollState())
                         .semantics { liveRegion = LiveRegionMode.Polite }
                         .background(colors.secondaryContainer, RoundedCornerShape(14.dp)).padding(12.dp),
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSecondaryContainer)
                 }
-                key(ui.tab, ui.previewing) {
+                key(ui.tab, ui.previewing, managing) {
                     when {
-                        ui.previewing -> InterestPreview(ui, onAction)
+                        managing -> ImportedBatches(ui) { action ->
+                            if (action is InterestAction.Undo) {
+                                onAction(action)
+                                managing = false
+                            }
+                        }
+                        ui.previewing -> InterestPreview(ui, onAction) { managing = true }
                         ui.tab == 2 -> ImportedBatches(ui, onAction)
                         else -> ImportEntry(ui, onAction)
                     }
@@ -179,7 +188,7 @@ private fun ImportEntry(ui: InterestUi, onAction: (InterestAction) -> Unit) {
 }
 
 @Composable
-private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit) {
+private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit, manage: () -> Unit) {
     val plan = remember(ui.batches, ui.preview, ui.excluded) { Imports.plan(ui) }
     val groups = remember(ui.preview) { TopicSelection.groups(ui.preview) }
     val count = plan.next.size
@@ -215,12 +224,14 @@ private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit) 
             if (plan.room < 100) append("还可保存 ${plan.room} 条。")
             if (ui.paused) append("学习已暂停，恢复后仍需确认。")
         })
-        Button(onClick = { onAction(if (ui.paused) InterestAction.Resume else InterestAction.Confirm) },
-            enabled = (count > 0 || ui.paused) && !ui.busy,
+        Button(onClick = {
+            if (plan.room == 0) manage()
+            else onAction(if (ui.paused) InterestAction.Resume else InterestAction.Confirm)
+        }, enabled = (count > 0 || ui.paused || plan.room == 0) && !ui.busy,
             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).heightIn(min = 48.dp)) {
             Text(when {
+                plan.room == 0 -> "管理旧批次 · 保留当前预览"
                 ui.paused -> "恢复真实自动学习"
-                plan.room == 0 -> "容量已满，请先撤销旧批次"
                 count == 0 && plan.duplicates > 0 -> "相同兴趣已导入"
                 plan.later.isNotEmpty() -> "确认前 $count 条"
                 count == 0 && ui.excluded.isNotEmpty() -> "请先选词或补充兴趣词"
@@ -275,7 +286,7 @@ private fun SeedCard(
                     Spacer(Modifier.width(4.dp))
                     Text(if (seed.tags.isEmpty()) "补充" else "编辑")
                 }
-            } else TextButton(onClick = { onAction(InterestAction.Similar(seed)) }) { Text("找相似") }
+            } else if (enabled) TextButton(onClick = { onAction(InterestAction.Similar(seed)) }) { Text("找相似") }
         }
     }
 }
@@ -341,7 +352,8 @@ private fun ImportedBatches(ui: InterestUi, onAction: (InterestAction) -> Unit) 
                 FilledTonalButton(onClick = { onAction(InterestAction.Tab(0)) }) { Text("去粘贴") }
             }
         } else item {
-            Hint(if (ui.live) "真实「自动学习」档 · 找相似前会确认搜索范围"
+            Hint(if (ui.previewing) "容量已满。撤销一批已导入的记录后，继续确认预览中的内容。"
+                else if (ui.live) "真实「自动学习」档 · 找相似前会确认搜索范围"
                 else "真实「自动学习」档 · 当前只在演示选集里找相似")
         }
         ui.batches.forEach { batch ->
@@ -369,7 +381,7 @@ private fun ImportedBatches(ui: InterestUi, onAction: (InterestAction) -> Unit) 
                 }
             }
             if (open) itemsIndexed(batch.items, key = { index, _ -> "saved:${batch.id}:$index" }) { index, seed ->
-                SeedCard(seed, index, onAction)
+                SeedCard(seed, index, onAction, enabled = !ui.previewing)
             }
         }
     }

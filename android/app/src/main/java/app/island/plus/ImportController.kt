@@ -86,9 +86,11 @@ internal class ImportController(
             is InterestAction.Undo -> {
                 val s = snapshot()
                 val rows = InterestRules.remove(s.learning.interests, action.batchId)
-                if (!u.previewing && rows != s.learning.interests) {
+                val full = s.learning.interests.sumOf { it.items.size } >= InterestRules.MAX_ITEMS
+                if ((!u.previewing || full) && rows != s.learning.interests) {
                     save(s.withImports(rows))
-                    ui = u.copy(notice = "已撤销这批兴趣，收藏和其他批次保留。").sync()
+                    ui = u.copy(notice = if (u.previewing) "已腾出空间，保留了预览。请核对后再确认。"
+                        else "已撤销这批兴趣，收藏和其他批次保留。").sync()
                 }
             }
             is InterestAction.Similar -> if (u.tab == 2 && u.batches.any { action.seed in it.items }) similar(action.seed)

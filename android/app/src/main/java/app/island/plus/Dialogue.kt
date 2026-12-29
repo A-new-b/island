@@ -10,6 +10,14 @@ internal object Dialogue {
     private val followUp = Regex("^(?:再|接着|继续|换一批|还有|只要|只看|刚才|刚刚|上面|这些|那就|这个|其中|同样|类似|能不能再|不要|避开|排除|改成|限定|补充)")
     private val reset = Regex("^(?:换个话题|换个新话题|新问题|新话题|从头开始|重新开始|另一个问题|下一题)")
 
+    // A saved recommendation preference isn't automatically part of an unrelated conversation.
+    fun background(p: Profile, text: String): String {
+        val current = text.trim()
+        if (reset.containsMatchIn(current) ||
+            !listOf("按我的偏好", "按照我的偏好", "参考我的偏好", "根据我的偏好").any(current::startsWith)) return ""
+        return p.memories.takeLast(4).joinToString().take(500)
+    }
+
     fun begin(p: Profile, text: String): Profile =
         p.copy(messages = (p.messages + Line(text, mine = true, local = true)).takeLast(60))
 
@@ -51,6 +59,10 @@ internal object Dialogue {
             if (reset.containsMatchIn(question.text.trim())) break
             i -= 2
         }
-        return results.reversed()
+        val chronological = results.reversed()
+        if (!search) return chronological
+        return chronological.mapIndexed { index, older ->
+            RequestedSource.forContext(older, chronological.drop(index + 1) + current)
+        }.filter(String::isNotBlank)
     }
 }
