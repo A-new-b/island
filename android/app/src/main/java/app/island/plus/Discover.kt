@@ -86,7 +86,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     DisposableEffect(Unit) { onDispose { vm.visibleCard = null } }
     val readable = !saved && s.real && !vm.chat && !vm.access && vm.imports.ui == null &&
-        vm.related == null && vm.tutorial == null
+        vm.related == null && vm.tutorial == null && !vm.captions.visible
     LaunchedEffect(scroll, keys, readable) {
         if (!readable) return@LaunchedEffect
         snapshotFlow {
@@ -120,7 +120,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 }
             }
     }
-    val eligible = vm.tutorial == null && !saved && !searching && !vm.chat && !vm.access && vm.imports.ui == null && vm.related == null && !filter && !vm.busy &&
+    val eligible = !vm.captions.visible && vm.tutorial == null && !saved && !searching && !vm.chat && !vm.access && vm.imports.ui == null && vm.related == null && !filter && !vm.busy &&
         Browse.mayExtend(p) && vm.pending == null && (!s.real || p.reserve.isNotEmpty() || s.automatic && !p.autoClaimed)
     val tail = list.lastOrNull()?.takeIf { eligible }?.let {
         FeedAdvance.Tail(s.slot, p.batch, it.id, p.source, p.format, p.topic, p.query)

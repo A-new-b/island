@@ -29,6 +29,13 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     var access by mutableStateOf(false)
     var chat by mutableStateOf(false)
     val feedAdvance = FeedAdvance()
+    internal val captions = CaptionController(app, viewModelScope)
+    internal fun captionKey() = key.takeIf { state.real && hasKey && it.isNotBlank() }
+    internal fun captionCharge() = charge(state.limit)
+    override fun onCleared() {
+        captions.stop()
+        super.onCleared()
+    }
     internal val imports = ImportController(viewModelScope, { state }, ::change, ::fromInterest)
 
     fun importInterests(shared: String? = null) {
@@ -37,7 +44,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             notifyUser("分享内容为空或太长，请分次粘贴作品链接")
             return
         }
-        val occupied = shared != null && (related != null || chat || access || busy || configuring)
+        val occupied = shared != null && (captions.visible || related != null || chat || access || busy || configuring)
         if (occupied || !imports.start(shared)) {
             notifyUser("保留当前操作。请完成后重新分享，或复制链接到「导入兴趣」。")
             return
@@ -487,7 +494,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val automatic = trigger != FeedAdvance.Trigger.MANUAL
         val s = state
         val p = s.profile
-        if (tutorial != null || related != null || imports.ui != null || s.tab != 0 || busy ||
+        if (captions.visible || tutorial != null || related != null || imports.ui != null || s.tab != 0 || busy ||
             !Browse.mayExtend(p) || pending != null || chat || access || p.homeSearch != null) return
         SearchLimits.conflict(p.source, p.format, p.query, avoid = p.avoid)?.let {
             if (!automatic) notifyUser("$it，已停止续看")
@@ -562,7 +569,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if ((daily || prefetch) && !AutomaticRequests.committed(s, writer::flush) {
                         current() && state.tab == 0 && state.automatic && hasKey && !chat && !access &&
-                            imports.ui == null && related == null && tutorial == null && (!daily || !interacted)
+                            imports.ui == null && related == null && tutorial == null && !captions.visible && (!daily || !interacted)
                     }) return@launch
                 if (!search) {
                     val msg = if (!s.real) {

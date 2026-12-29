@@ -206,7 +206,7 @@ object Outbound {
         webUri(url)?.let { nativeIntent(context, it) } != null
 
     @Suppress("DEPRECATION")
-    private fun nativeIntent(context: Context, uri: Uri): Intent? {
+    internal fun nativeIntent(context: Context, uri: Uri): Intent? {
         val app = knownApp(uri.toString()) ?: return null
         val pm = context.packageManager
         val intent = viewIntent(uri).setPackage(app.pkg)

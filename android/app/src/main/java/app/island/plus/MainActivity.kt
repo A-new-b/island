@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        if (vm.captions.away) vm.captions.stop()
         Outbound.stop(this)
         allowed = Settings.canDrawOverlays(this)
         notifications = getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
@@ -192,13 +193,14 @@ class MainActivity : ComponentActivity() {
                     Image(painterResource(R.drawable.island_mark), null, Modifier.size(36.dp))
                     Spacer(Modifier.width(9.dp))
                     Text(listOf("孤岛","收藏","偏好")[s.tab], fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    if (s.tab == 0 && !LocalCompact.current) {
-                        TextButton(onClick = vm::replayTutorial, enabled = !vm.busy && !vm.configuring && !opening,
-                            contentPadding = PaddingValues(horizontal = 8.dp)) {
-                            Text("新手教程", fontSize = 12.sp)
-                        }
-                    }
                     Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
+                        vm.touched()
+                        vm.captions.work = null
+                        vm.captions.visible = true
+                    }, enabled = !vm.busy && !vm.configuring && !opening, contentPadding = PaddingValues(4.dp)) {
+                        Text("字幕", fontSize = 14.sp)
+                    }
                     IconButton(onClick = { vm.access = true }) {
                         Icon(Icons.Outlined.Tune, "AI 设置与用量", Modifier.size(22.dp))
                     }
@@ -281,6 +283,7 @@ class MainActivity : ComponentActivity() {
         vm.related?.let { ui ->
             RelatedScreen(vm, ui, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
         }
+        if (vm.captions.visible) CaptionStudio(this, vm)
         if (vm.access) AccessDialog(vm)
         alternative?.let { (work, anchor) ->
             AlertDialog(onDismissRequest = { alternative = null }, containerColor = MaterialTheme.colorScheme.surface,
@@ -294,6 +297,8 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                         val options = buildList {
+                            if (work.source in listOf("B站", "YouTube") && !vm.busy && !vm.configuring)
+                                add("live" to "实时翻译字幕")
                             if (Outbound.canOpenNative(this@MainActivity, work.url)) add("native" to "用原应用重试")
                             add("preview" to "预览原文")
                             if (hint != null) add("identifier" to hint.copyAction)
@@ -303,7 +308,13 @@ class MainActivity : ComponentActivity() {
                         }
                         for ((mode, label) in options) {
                             TextButton(onClick = {
-                                if (mode == "identifier" && hint != null) {
+                                if (mode == "live") {
+                                    alternative = null
+                                    vm.touched()
+                                    vm.captions.work = work to anchor
+                                    vm.captions.channel = work.source
+                                    vm.captions.visible = true
+                                } else if (mode == "identifier" && hint != null) {
                                     if (Outbound.copy(this@MainActivity, hint.label, hint.text)) {
                                         alternative = null
                                         vm.notifyUser("已${hint.copyAction}，可去 ${hint.where} 搜索")
