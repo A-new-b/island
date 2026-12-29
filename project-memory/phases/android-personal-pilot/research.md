@@ -1,6 +1,12 @@
 # 从 V4 到个人试用周 · 技术调研与离线复查
 
-[返回 Stage 1 定稿](stage-01-preparation.md)　·　[首次上机卡](first-run.html)
+[返回 Stage 1 定稿](stage-01-preparation.md)　·　[旧版 V4 试用卡](first-run.html)　·　[V22 个人试用交接](current-handoff.md)
+
+## 字幕与翻译的能力边界
+
+- [YouTube 字幕下载 API](https://developers.google.com/youtube/data/reference/rest/v3/captions/download?hl=zh-cn)要求编辑权限。不能假设拿到作品链接就有权限读取字幕。V22 不登录第三方账户，也不抓取受限字幕。原播放器提供字幕时，可先试[原生字幕设置](https://support.google.com/youtube/answer/100078?co=GENIE.Platform%3DAndroid&hl=zh-Hans)。
+- [Android 播放音频采集](https://developer.android.com/media/platform/av-capture)受系统、来源应用、播放用途和用户授权约束。V22 限定已核验包签名的目标应用 UID 的媒体音频。每次经过提示、本机录音许可与系统投影授权。没有创建虚拟屏幕。不能保证某个播放器允许共享，也不能读取原播放器时间轴或判断用户是否看完。
+- [百炼 Qwen ASR](https://help.aliyun.com/zh/model-studio/qwen-asr-api-reference)用于本地音频分段转写。[实时翻译 WebSocket](https://help.aliyun.com/zh/model-studio/livetranslate-realtime-websocket-access)仅配置音频输入和文字输出。模型权限、费用和相应语言质量需用本人账户评估。录音权限不是本机文件提取的前提。
 
 ## 对计划影响最大的四项发现
 

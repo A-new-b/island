@@ -10,13 +10,19 @@
 
 **用自己的话定规则。** 填入自己的模型 API Key，像和朋友聊天一样描述兴趣。比如：「最近想练街头摄影，多找些摄影师现场取景的过程。器材测评先不看。」
 
-**让 AI 找作品。** 孤岛会按你的偏好，从 B 站、YouTube、知乎等平台的公开内容中寻找作品。推荐卡片标明出处，也说清楚为什么值得看。比起刚发布的热门讨论，一篇几年前的实拍笔记也许更合适。
+**让 AI 找作品。** Android 版按你的偏好查找 B 站、小红书、微信公众号、YouTube、GitHub 和博客上的公开作品。推荐卡片标明出处，也说明为什么值得看。比起刚发布的热门讨论，一篇几年前的实拍笔记也许更合适。
 
 **看完一条，就能回来。** 点开感兴趣的卡片，直接去原 App 看视频或读文章。看完点一下孤岛悬浮窗，回到刚才那张卡片，接着往下看。
 
 **保留话题，换种讲法。** 如果一条视频又在劝你买镜头，你可以减少这类推荐，继续看摄影。偶尔点开一条热点，也不会自动变成长期兴趣。
 
-## 界面设计
+## Android 个人试用 · V22（0.1.21）
+
+[上手与验证范围](project-memory/phases/android-personal-pilot/current-handoff.md) · [构建和功能入口](android/README.md) · [复测工具](android/qa/README.md)
+
+新安装可先走中文教程，或从「偏好」重新练习。顶部「字幕」可在本地预览双语、提取视频文字轨、添加 SRT / VTT 和导出。翻译、语音识别、总结与跨应用实时字幕需确认后连接北京百炼。真实模型效果和 Redmi 外部播放仍需实测。导入兴趣只影响真实自动档。手机试用包在本机交付，仓库不存密钥和安装包。[V1 到 V22 逐版记录](project-memory/phases/android-personal-pilot/version-history.md)
+
+## 网页原型
 
 [手机预览](previews/Island-mobile.jpg) · [桌面预览](previews/Island-desktop.jpg)
 
@@ -26,8 +32,8 @@
 
 [Android 首版开发计划与验收标准 →](project-memory/phases/android-mvp/stage-01-preparation.md)
 
-**Android 试用版 0.1.3**　[构建和试用](android/README.md) · [Stage 2 验证记录](project-memory/phases/android-mvp/current-handoff.md)
+## 开发记录
 
-可从免 Key 演示开始，试用单列推荐、两套档案、两个 AI 伙伴和外出回岛。Redmi 真机往返和百炼真实检索仍待验收。
+个人试用周 · [Stage 1 定稿](project-memory/phases/android-personal-pilot/stage-01-preparation.md) · [技术调研](project-memory/phases/android-personal-pilot/research.md) · [Stage 2 迭代](project-memory/phases/android-personal-pilot/stage-02-development.md) · [Stage 3 交付](project-memory/phases/android-personal-pilot/current-handoff.md)
 
-**下一阶段 · 个人试用周**　[Stage 1 定稿](project-memory/phases/android-personal-pilot/stage-01-preparation.md) · [V4 首次上机卡](project-memory/phases/android-personal-pilot/first-run.html) · [技术调研与离线复查](project-memory/phases/android-personal-pilot/research.md)
+历史基线 · [V1–V4 记录](project-memory/phases/android-mvp/current-handoff.md) · [Redmi 与六来源验收表](project-memory/phases/android-mvp/acceptance.md)
