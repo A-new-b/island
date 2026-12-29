@@ -180,7 +180,8 @@ private fun ImportEntry(ui: InterestUi, onAction: (InterestAction) -> Unit) {
 
 @Composable
 private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit) {
-    val plan = remember(ui.batches, ui.preview) { Imports.plan(ui) }
+    val plan = remember(ui.batches, ui.preview, ui.excluded) { Imports.plan(ui) }
+    val groups = remember(ui.preview) { TopicSelection.groups(ui.preview) }
     val count = plan.next.size
     var editing by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
@@ -191,8 +192,13 @@ private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit) 
                     Text("返回重新导入")
                 }
             }
+            if ((ui.preview.size > 1 || ui.excluded.isNotEmpty()) && groups.isNotEmpty()) {
+                item(key = "@topics") { BatchSummary(ui, groups, onAction) }
+            }
             itemsIndexed(ui.preview, key = { _, seed -> seed.id }) { index, seed ->
-                SeedCard(seed, index, onAction, enabled = !ui.busy, edit = { editing = seed.id })
+                val visible = TopicSelection.visible(seed, ui.excluded)
+                SeedCard(visible, index, onAction, enabled = !ui.busy,
+                    deselected = seed.tags.isNotEmpty() && visible.tags.isEmpty(), edit = { editing = seed.id })
             }
             if (ui.hasMore) item {
                 OutlinedButton(onClick = { onAction(InterestAction.More) }, enabled = !ui.busy,
@@ -204,7 +210,7 @@ private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit) 
         Hint(buildString {
             append("仅写入真实「自动学习」档。")
             if (plan.duplicates > 0) append("已导入 ${plan.duplicates} 条。")
-            if (plan.missing > 0) append("跳过 ${plan.missing} 条未填词的内容。")
+            if (plan.missing > 0) append("跳过 ${plan.missing} 条没有选中词的内容。")
             if (plan.later.isNotEmpty()) append("余 ${plan.later.size} 条留在预览。")
             if (plan.room < 100) append("还可保存 ${plan.room} 条。")
             if (ui.paused) append("学习已暂停，恢复后仍需确认。")
@@ -217,6 +223,7 @@ private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit) 
                 plan.room == 0 -> "容量已满，请先撤销旧批次"
                 count == 0 && plan.duplicates > 0 -> "相同兴趣已导入"
                 plan.later.isNotEmpty() -> "确认前 $count 条"
+                count == 0 && ui.excluded.isNotEmpty() -> "请先选词或补充兴趣词"
                 count == 0 -> "请先补充兴趣词"
                 else -> "确认导入 $count 条"
             })
@@ -224,7 +231,7 @@ private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit) 
     }
     editing?.let { id ->
         ui.preview.find { it.id == id }?.let { seed ->
-            TagEditor(seed, { editing = null }) { tags ->
+            TagEditor(seed, { editing = null }, excluded = ui.excluded) { tags ->
                 editing = null
                 onAction(InterestAction.Tags(id, tags))
             }
@@ -235,7 +242,7 @@ private fun InterestPreview(ui: InterestUi, onAction: (InterestAction) -> Unit) 
 @Composable
 private fun SeedCard(
     seed: InterestSeed, index: Int, onAction: (InterestAction) -> Unit,
-    enabled: Boolean = true, edit: (() -> Unit)? = null
+    enabled: Boolean = true, deselected: Boolean = false, edit: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val title = seed.title.ifBlank { "第 ${index + 1} 条分享" }
@@ -258,7 +265,7 @@ private fun SeedCard(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().background(colors.background, RoundedCornerShape(14.dp))
             .padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(seed.tags.joinToString("、").ifBlank { "待补兴趣词" },
+            Text(seed.tags.joinToString("、").ifBlank { if (deselected) "已取消，可在批量选词恢复" else "待补兴趣词" },
                 Modifier.weight(1f).padding(vertical = 8.dp),
                 color = if (seed.tags.isEmpty()) colors.onSurfaceVariant else colors.primary,
                 style = MaterialTheme.typography.bodyMedium)
@@ -276,6 +283,7 @@ private fun SeedCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TagEditor(seed: InterestSeed, close: () -> Unit, required: Boolean = false,
+                       excluded: Set<String> = emptySet(),
                        apply: (List<String>) -> Unit) {
     var text by remember(seed.id) { mutableStateOf(seed.tags.joinToString("、")) }
     val terms = text.take(512).split('、', '，', ',', ';', '；', '\n').map(String::trim)
@@ -297,6 +305,8 @@ internal fun TagEditor(seed: InterestSeed, close: () -> Unit, required: Boolean 
                     label = { Text("用顿号分隔") }, placeholder = { Text("街头摄影、后期") },
                     minLines = 2, maxLines = 5, isError = error != null,
                     supportingText = { Text(error ?: if (terms.isEmpty()) "留空会跳过这一条。" else "每词最多 24 字　${terms.size} / 6") })
+                val skipped = terms.filter { it.lowercase() in excluded }
+                if (skipped.isNotEmpty()) Hint("「${skipped.joinToString("、")}」已在批量选词中取消，本次会跳过。")
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (term in listOf("摄影", "编程", "AI", "生活", "手作", "阅读")) {
                         val on = term in terms

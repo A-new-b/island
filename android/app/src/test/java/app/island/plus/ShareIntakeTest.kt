@@ -86,6 +86,28 @@ class ShareIntakeTest {
         assertTrue(report.items.all { it.title == "示例作品" && it.summary.isEmpty() && it.hints.isEmpty() })
     }
 
+    @Test fun explicitTechnicalTopicsDoNotRequireAnInventedAuthorOrSecondWord() {
+        val report = ShareIntake.parse("AI\nKotlin\nPython\nunknownuser\n@AI\ntrain")
+        assertEquals(listOf("AI", "Kotlin", "Python"), report.items.map { it.title })
+        assertEquals(3, report.skipped)
+        assertTrue(ShareIntake.parse("AI $video").items.single().title.isBlank())
+    }
+
+    @Test fun bareGithubSharesCanUseOnlyTheCleanRepositoryName() {
+        val root = "https://github.com/pilot-owner/kotlin-photo-editor"
+        val item = ShareIntake.parse("$root?access=DISCARD").items.single()
+        assertEquals("kotlin-photo-editor", item.title)
+        val preview = Imports.preview(listOf(item)).single()
+        assertEquals(listOf("后期", "Kotlin"), preview.tags)
+        val query = InterestRules.similarQuery(preview)
+        assertFalse(query.contains("pilot-owner") || query.contains("DISCARD"))
+        assertEquals("明确的摄影标题", ShareIntake.parse("$root\n【明确的摄影标题】 $root").items.single().title)
+        for (address in listOf("$root/issues/42", "$root/blob/main/file.py",
+            "https://github.com/pilot-owner/pilot-owner", "https://github.com/pilot-owner/sk-FAKE_ONLY")) {
+            assertTrue(ShareIntake.parse(address).items.single().title.isEmpty())
+        }
+    }
+
     @Test fun aFolderCountsOnceAndNeverExpandsItsContents() {
         val report = ShareIntake.parse(
             "https://space.bilibili.com/12345/favlist?fid=98765\nhttps://www.bilibili.com/list/ml98765"

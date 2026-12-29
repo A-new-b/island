@@ -67,7 +67,9 @@ fun Preferences(
             )
             HorizontalDivider(color = colors.outlineVariant)
             PreferenceLink(Icons.Rounded.Tune, "想看与避开", "编辑") { panel = PreferencePanel.Rules }
-            PreferenceLink(Icons.Rounded.Bookmarks, "导入兴趣", "分享 · 公开 Star", onImport)
+            val imported = s.learning.interests.size
+            PreferenceLink(Icons.Rounded.Bookmarks, "导入兴趣",
+                if (imported == 0) "仅真实自动档" else "真实自动档 · 已导入 $imported 批", onImport)
             PreferenceLink(Icons.Rounded.BookmarkBorder, "记住的事", "${p.memories.size} 条") {
                 panel = PreferencePanel.Memory
             }
@@ -76,7 +78,7 @@ fun Preferences(
             }
             if (s.auto) {
                 val status = if (p.paused) "已暂停" else "学习中"
-                PreferenceLink(Icons.Rounded.Insights, "学习记录", "$status · ${p.weights().size} 个话题") {
+                PreferenceLink(Icons.Rounded.Insights, "学习记录", "$status · ${p.weights().size} 个行为话题") {
                     panel = PreferencePanel.Learning
                 }
             }
@@ -93,9 +95,9 @@ fun Preferences(
             PreferenceSwitch(
                 "回岛悬浮窗", s.overlay,
                 when {
-                    permission -> "打开作品后显示，轻点回到原卡片"
-                    s.overlay -> "尚未授权，仍可从最近任务回岛"
-                    else -> "需允许孤岛在其他应用上层显示"
+                    !s.overlay -> "未开启 · 开启后，可在其他应用点伙伴回原卡"
+                    !permission -> "未生效 · 等待系统授权，可从最近任务回岛"
+                    else -> "已开启 · 打开作品后，轻点伙伴回原卡"
                 },
                 onOverlay
             )

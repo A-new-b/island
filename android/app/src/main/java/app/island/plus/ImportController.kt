@@ -51,7 +51,8 @@ internal class ImportController(
         when (action) {
             InterestAction.Back -> if (u.busy) act(InterestAction.Cancel) else if (u.previewing) {
                 known = emptySet()
-                ui = u.copy(previewing = false, preview = emptyList(), notice = "", hasMore = false, page = 0)
+                ui = u.copy(previewing = false, preview = emptyList(), excluded = emptySet(),
+                    notice = "", hasMore = false, page = 0)
             } else stop()
             InterestAction.Cancel -> {
                 revision++
@@ -65,8 +66,10 @@ internal class ImportController(
             is InterestAction.Username -> if (action.value.length <= 80) ui = u.copy(username = action.value, notice = "")
             InterestAction.Preview -> if (u.tab in 0..1 && !u.previewing) load(false)
             InterestAction.More -> if (u.tab == 1 && u.previewing && u.hasMore && u.page < Imports.MAX_PAGES) load(true)
-            is InterestAction.Tags -> ui = Imports.edit(u, action.id, action.tags)
-            is InterestAction.Remove -> ui = u.copy(preview = u.preview.filterNot { it.id == action.id }, notice = "")
+            is InterestAction.Tags -> ui = TopicSelection.edit(Imports.edit(u, action.id, action.tags), u.excluded)
+            is InterestAction.Topics -> if (u.previewing) ui = TopicSelection.edit(u, action.excluded)
+            is InterestAction.Remove -> ui = TopicSelection.edit(
+                u.copy(preview = u.preview.filterNot { it.id == action.id }), u.excluded)
             InterestAction.Resume -> {
                 val s = snapshot()
                 if (s.learning.paused && u.previewing) {

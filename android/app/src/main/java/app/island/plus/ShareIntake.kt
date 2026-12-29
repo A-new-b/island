@@ -114,7 +114,16 @@ object ShareIntake {
             }
         }
         pending?.let(::accept)
-        val items = result.values.toList()
+        // A later explicit title always wins. Only the repository name is used as a fallback,
+        // never the owner, an issue or file path, or a query parameter.
+        val items = result.values.map { item ->
+            if (item.title.isNotBlank() || !item.id.startsWith("gh:") || item.id.count { it == '/' } != 1) item
+            else {
+                val repo = item.id.substringAfter('/')
+                val clean = InterestRules.cleanText(item, repo, 80)
+                if (repo == clean && repo.length > 1) item.copy(title = clean) else item
+            }
+        }
         val missing = items.count { it.title.isBlank() }
         val note = buildList<String> {
             if (truncated) add("文本超过 32,768 字符，已略过超出部分和不完整的行。")
@@ -190,7 +199,8 @@ object ShareIntake {
         if (stripped.length !in 2..140 || spam.containsMatchIn(stripped) || unsafeText.containsMatchIn(stripped) ||
             bv.containsMatchIn(stripped) || placeholder.matches(stripped) || stripped in filler || stripped.none { it.isLetter() }) return ""
         if (!explicit && !labelled && bracket == null) {
-            if (asciiHandle.matches(stripped) || '|' in stripped || '｜' in stripped ||
+            if ((asciiHandle.matches(stripped) && (shared || !InterestRules.knownTopic(stripped))) ||
+                '|' in stripped || '｜' in stripped ||
                 (shared && (stripped.length > 80 || "分享" in stripped))) return ""
         }
         return SeedText.clean(stripped, 140).trim()

@@ -24,7 +24,7 @@ object InterestRules {
     // The vocabulary is a preview aid, never a whitelist of what a person can choose.
     private val topics = listOf(
         "街头摄影" to "街头摄影|街拍|street[ -]photography",
-        "后期" to "摄影后期|后期处理|修图|调色|lightroom|photo[ -]editing",
+        "后期" to "摄影后期|后期处理|修图|调色|lightroom|photo[ -]editing|photo[ -]editor",
         "摄影" to "摄影|拍照|photography",
         "手冲咖啡" to "手冲|v60|pour[ -]over",
         "咖啡" to "咖啡|coffee|espresso",
@@ -49,6 +49,8 @@ object InterestRules {
         }
         label to Regex(aliases, RegexOption.IGNORE_CASE)
     }
+
+    internal fun knownTopic(word: String) = topics.values.any { it.matches(word) }
 
     private fun owner(seed: InterestSeed): String {
         val id = seed.id.take(128)

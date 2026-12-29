@@ -40,7 +40,7 @@ internal object Imports {
         val room = (InterestRules.MAX_ITEMS - stored.size).coerceAtLeast(0)
         fun identity(seed: InterestSeed) = OriginKeys.store(seed.id) to seed.tags.map { it.lowercase() }.toSet()
         val previous = stored.mapTo(hashSetOf(), ::identity)
-        val selected = ui.preview.filter { it.tags.isNotEmpty() }
+        val selected = ui.preview.map { TopicSelection.visible(it, ui.excluded) }.filter { it.tags.isNotEmpty() }
         val fresh = selected.filter { previous.add(identity(it)) }
         val limit = minOf(room, InterestRules.MAX_BATCH)
         return Plan(fresh.take(limit), fresh.drop(limit), selected.size - fresh.size,
@@ -66,7 +66,8 @@ internal object Imports {
         val more = plan.later
         val after = if (more.isEmpty()) InterestUi(tab = 2,
             notice = "已导入 $count 条。下次真实自动推荐会参考这里的兴趣词。")
-        else ui.copy(text = "", preview = more, notice = "已导入 $count 条。剩余 ${more.size} 条请另行确认。")
+        else ui.copy(text = "", preview = more, excluded = emptySet(),
+            notice = "已导入 $count 条。剩余 ${more.size} 条请另行确认。")
         return updated to after.copy(batches = next, paused = p.paused, live = s.real)
     }
 }

@@ -6,7 +6,8 @@ data class InterestUi(
     val tab: Int = 0, // 0 粘贴，1 GitHub，2 已导入
     val text: String = "",
     val username: String = "",
-    val preview: List<InterestSeed> = emptyList(), // tags 为实际准备确认的可编辑兴趣词
+    val preview: List<InterestSeed> = emptyList(), // 未应用批量勾选的原始预览，随时可以恢复
+    val excluded: Set<String> = emptySet(),
     val notice: String = "",
     val busy: Boolean = false,
     val hasMore: Boolean = false,
@@ -23,6 +24,7 @@ sealed interface InterestAction {
     data object More : InterestAction
     data object Cancel : InterestAction // 取消加载
     data class Tags(val id:String, val tags:List<String>) : InterestAction
+    data class Topics(val excluded:Set<String>) : InterestAction
     data class Remove(val id:String) : InterestAction
     data object Confirm : InterestAction
     data object Resume : InterestAction

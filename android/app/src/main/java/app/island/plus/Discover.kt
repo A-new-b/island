@@ -176,9 +176,20 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                 Text(if (s.auto) "自动学习" else "自己掌舵", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                     color = color.primary, modifier = Modifier.clip(CircleShape)
                                         .background(color.secondaryContainer).clickable { vm.switch() }.padding(horizontal = 12.dp, vertical = 8.dp))
-                                Spacer(Modifier.width(9.dp))
-                                Text(if (s.real) "今日 ${vm.used}/${s.limit}" else "演示选集", fontSize = 12.sp, color = color.onSurfaceVariant)
-                                Spacer(Modifier.weight(1f))
+                                Spacer(Modifier.width(6.dp))
+                                Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                    .clickable(onClickLabel = "AI 设置与用量") { vm.touched(); vm.access = true }
+                                    .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    if (s.real) {
+                                        Text(if (vm.hasKey) "今日 ${vm.used}/${s.limit} ›" else "补填 Key ›",
+                                            fontSize = 12.sp, color = color.primary, fontWeight = FontWeight.SemiBold)
+                                    } else {
+                                        Text("演示选集", fontSize = 12.sp, color = color.onSurfaceVariant,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                        Text(" · 设置 AI", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color.primary)
+                                    }
+                                }
                                 IconButton(onClick = { search(if (searching) null else "") }) {
                                     Icon(Icons.Outlined.Search, "搜索当前列表", Modifier.size(22.dp))
                                 }
