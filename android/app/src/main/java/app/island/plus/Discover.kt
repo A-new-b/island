@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
 private val platforms = listOf("全部", "B站", "小红书", "微信公众号", "YouTube", "GitHub", "博客")
@@ -44,8 +45,13 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     val p = s.profile
     val saved = s.tab == 1
     var filter by remember { mutableStateOf(false) }
-    var keyword by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
+    val term = if (saved) p.savedSearch else p.homeSearch
+    val keyword = term.orEmpty()
+    val searching = term != null
+    fun search(next: String?) {
+        vm.touched()
+        vm.update(vm.state.profile.withSearch(saved, next))
+    }
     var selected by remember { mutableStateOf<Work?>(null) }
     var why by remember { mutableStateOf<Work?>(null) }
     val list = remember(p.feed, p.hidden, p.source, p.topic, p.format, s.bookmarks, keyword) {
@@ -54,7 +60,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     val anchor = if (saved) p.saved else p.home
     val keys = remember(list) { listOf("@head") + list.map { it.id } }
-    val start = keys.indexOf(anchor.key).takeIf { it >= 0 } ?: anchor.index.coerceIn(keys.indices)
+    val start = anchor.indexIn(keys)
     val scroll = rememberLazyListState(start, anchor.offset.coerceAtLeast(0))
     val latestKeys by rememberUpdatedState(keys)
     val latestCount by rememberUpdatedState(list.size)
@@ -65,15 +71,21 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     // Changing the data set or returning to a restored position must not itself fetch anything.
     LaunchedEffect(scroll) {
+        // Rotation or a larger font can move the tapped card outside the restored viewport.
+        val target = keys.indexOf(anchor.opened)
+        if (target > 0) {
+            val visible = snapshotFlow { scroll.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+            if (visible.none { it.key == anchor.opened }) scroll.scrollToItem(target)
+        }
         var moved = false
         snapshotFlow { Triple(scroll.isScrollInProgress, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset) }
             .distinctUntilChanged().collect { (moving, _, _) ->
                 if (moving) { moved = true;vm.touched() }
-                if (!moving && moved && !finding) {
+                if (!moving && moved) {
                     moved = false
                     vm.anchor(s.slot, s.tab, position())
                     val last = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    if (!saved && last >= latestCount - 1 && latestCount > 0) vm.loadMore(true)
+                    if (!saved && !finding && last >= latestCount - 1 && latestCount > 0) vm.loadMore(true)
                 }
             }
     }
@@ -98,7 +110,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                 Spacer(Modifier.width(9.dp))
                                 Text(if (s.real) "今日 ${vm.used}/${s.limit}" else "演示选集", fontSize = 12.sp, color = color.onSurfaceVariant)
                                 Spacer(Modifier.weight(1f))
-                                IconButton(onClick = { searching = !searching;keyword = "" }) {
+                                IconButton(onClick = { search(if (searching) null else "") }) {
                                     Icon(Icons.Outlined.Search, "搜索当前列表", Modifier.size(22.dp))
                                 }
                                 TextButton(onClick = { filter = true }, contentPadding = PaddingValues(horizontal = 5.dp)) {
@@ -123,12 +135,12 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                     Text("我的收藏", fontSize = 23.sp, fontWeight = FontWeight.Bold)
                                     Text("两个档案共用 · ${s.bookmarks.size} 条", color = color.onSurfaceVariant, fontSize = 13.sp)
                                 }
-                                IconButton(onClick = { searching = !searching; keyword = "" }) { Icon(Icons.Outlined.Search, "搜索收藏") }
+                                IconButton(onClick = { search(if (searching) null else "") }) { Icon(Icons.Outlined.Search, "搜索收藏") }
                             }
                         }
-                        if (searching) OutlinedTextField(keyword, { keyword = it }, Modifier.fillMaxWidth(),
+                        if (searching) OutlinedTextField(keyword, { search(it) }, Modifier.fillMaxWidth(),
                             placeholder = { Text("搜索标题、来源或理由") }, singleLine = true,
-                            trailingIcon = { IconButton(onClick = { keyword = ""; searching = false }) { Icon(Icons.Outlined.Close,"关闭搜索") } })
+                            trailingIcon = { IconButton(onClick = { search(null) }) { Icon(Icons.Outlined.Close,"关闭搜索") } })
                     }
                 }
                 items(list, key = { it.id }) { w ->

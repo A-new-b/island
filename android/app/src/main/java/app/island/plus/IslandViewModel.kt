@@ -47,6 +47,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     private val writes = Channel<Write>(Channel.UNLIMITED)
     private var started = false
     private var interacted = false
+    private var usageRefresh = 0
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -86,9 +87,10 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshUsage() {
+        val revision = ++usageRefresh
         viewModelScope.launch(Dispatchers.IO) {
             val count = runCatching { budget.used() }.getOrDefault(999)
-            withContext(Dispatchers.Main) { used = count }
+            withContext(Dispatchers.Main) { if (revision == usageRefresh) used = count }
         }
     }
 
@@ -97,7 +99,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         started = true
         val p = state.profile
         if (restoring || state.tab != 0 || !state.real || !state.automatic || !hasKey ||
-            p.lastAuto == LocalDate.now().toString() || p.home.index > 0 || p.home.offset > 0) return
+            p.lastAuto == LocalDate.now().toString() || p.home.index > 0 || p.home.offset > 0 ||
+            p.homeSearch != null || p.home.opened.isNotBlank() || p.query.isNotBlank()) return
         update(p.copy(lastAuto = LocalDate.now().toString()))
         request("", true, daily = true)
     }
@@ -132,6 +135,11 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         }
         cancel()
         configuring = true
+        if (clear) {
+            key = ""
+            hasKey = false
+            change(state.copy(real = false, automatic = false, tab = 0).seeded())
+        }
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -149,7 +157,9 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     else -> "已切换到本地演示"
                 })
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { notifyUser("设置未保存，请检查本机凭证存储") }
+            catch (_: Exception) {
+                notifyUser(if (clear) "已停用 Key，本机存储清除失败，请重试" else "设置未保存，请检查本机凭证存储")
+            }
             finally { configuring = false }
         }
     }
@@ -158,7 +168,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         cancel()
         val p = state.profile.copy(source = source, format = format, topic = topic, exhausted = false, home = Anchor())
         if (!state.real) {
-            val options = p.rank(Demo.items, state.auto).filter(p::accepts)
+            val options = p.rank(Demo.items, state.auto).filter(p::accepts).filter(DemoMatch(p.query)::matches)
             update(p.copy(feed = options.take(6), batch = 1, exhausted = options.size <= 6))
         } else update(p)
         scrollToken++
@@ -176,7 +186,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val s = state
         val p = s.profile
         val seen = if (s.tab == 0) (p.seen + w.id).toList().takeLast(300).toSet() else p.seen
-        var next = if (s.tab == 0) p.copy(home = anchor, seen = seen) else p.copy(saved = anchor)
+        val destination = anchor.copy(opened = w.id)
+        var next = if (s.tab == 0) p.copy(home = destination, seen = seen) else p.copy(saved = destination)
         if (s.tab == 0 && w.demo != s.real) next = next.note(s.auto, Signal(w.topic, "点开", 1, w.id))
         update(next)
         val done = CompletableDeferred<Boolean>()
@@ -187,18 +198,17 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun hide(w: Work, style: Boolean) {
         val s = state
         val p = s.profile
-        val less = if (style && w.style.isNotBlank()) p.less + w.style else p.less
-        var next = p.copy(hidden = p.hidden + (w.id to w.title), less = less)
-        if (w.demo != s.real) next = next.note(s.auto, Signal(w.topic, if (style) "少看" else "隐藏", if (style) 0 else -2, if (style) w.style else w.id))
-        update(next)
-        notifyUser(if (style) "已减少这种讲法，话题仍保留" else "已隐藏，可在偏好里恢复")
+        update(p.feedback(w, style, s.auto && w.demo != s.real))
+        notifyUser(if (style) "后续会减少这种讲法，当前作品保留" else "已隐藏，可在偏好里恢复")
     }
 
-    fun ask(text: String, search: Boolean) {
-        if (busy || text.isBlank()) return
+    fun ask(text: String, search: Boolean): Boolean {
+        if (busy || !ready || configuring || text.isBlank()) return false
         touched()
-        if (state.real && !hasKey) { access = true;return }
+        if (state.real && !hasKey) { access = true;return false }
+        if (state.real && used >= state.limit) { refreshUsage(); return false }
         request(text.trim(), search, fromChat = true)
+        return true
     }
 
     fun loadMore(automatic: Boolean) {
@@ -231,7 +241,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val history = p.messages.takeLast(6).map { it.text }
         val token = key
         val query = if (append && text.isNotBlank()) "$text。请补充其他作品，避开刚才列出的内容。" else text
-        val topic = listOf("摄影", "编程", "生活", "手作", "自然", "AI").firstOrNull { it in text }
+        val match = DemoMatch(text)
+        val topic = match.positiveTopic
         if (fromChat) {
             var next = p.copy(messages = (p.messages + Line(text, true)).takeLast(60))
             if (topic != null) next = next.note(s.auto, Signal(topic, "对话", 1))
@@ -269,14 +280,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 val now = state.profile
                 val previousIds = now.feed.mapTo(hashSetOf()) { it.id }
                 var sorted = now.rank(candidates, s.auto, text).filter(now::accepts)
-                if (!s.real && text.isNotBlank()) {
-                    val filters = listOf("摄影","编程","生活","自然","手作","咖啡","GitHub","YouTube","B站","AI","小红书","微信公众号")
-                        .filter { text.contains(it, true) }
-                    sorted = sorted.filter { w ->
-                        val words = w.source + w.title + w.topic + w.style + w.reason
-                        if (filters.isEmpty()) words.contains(text, true) else filters.any { words.contains(it, true) }
-                    }
-                }
+                if (!s.real) sorted = sorted.filter(match::matches)
                 val fresh = if (append) sorted.filterNot { it.id in previousIds || it.id in now.seen }
                     else sorted.sortedBy { when { it.id in now.seen -> 2; !fromChat && it.id in previousIds -> 1; else -> 0 } }
                 val batch = fresh.take(6)
@@ -292,6 +296,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val feed = if (append) now.feed + batch else batch
                 update(now.copy(feed = feed, query = text, home = if (append) now.home else Anchor(),
+                    homeSearch = if (append) now.homeSearch else null,
                     batch = now.batch + 1, exhausted = (!s.real && fresh.size <= 6) || feed.size >= 300))
                 if (!append) scrollToken++
                 if (fromChat) {

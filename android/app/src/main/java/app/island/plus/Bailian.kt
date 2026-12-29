@@ -4,7 +4,6 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -26,6 +25,9 @@ internal object Bailian : BailianClient(
 )
 
 internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: Long = 60_000) {
+    private class Dispatch(val reserve: () -> Unit)
+    private class Refused(val reason: Exception) : IOException("Dispatch refused")
+
     private val http = OkHttpClient.Builder()
         .retryOnConnectionFailure(false)
         .followRedirects(false)
@@ -33,6 +35,19 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
         .callTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(55, TimeUnit.SECONDS)
+        .addNetworkInterceptor { chain ->
+            // DNS, TCP and TLS have succeeded. Reserve before writing headers or the body.
+            val request = chain.request()
+            val dispatch = request.tag(Dispatch::class.java) ?: throw IOException("Missing dispatch check")
+            if (chain.call().isCanceled()) throw IOException("Canceled")
+            try {
+                dispatch.reserve()
+            } catch (e: Exception) {
+                // OkHttp's async dispatcher expects interceptor failures to be IOExceptions.
+                throw Refused(e)
+            }
+            chain.proceed(request)
+        }
         .build()
 
     suspend fun search(
@@ -134,17 +149,18 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
         }
         val request = Request.Builder().url(endpoint)
             .header("Authorization", "Bearer $token")
+            .tag(Dispatch::class.java, Dispatch(onDispatch))
             .post(body).build()
 
-        return suspendCancellableCoroutine { continuation ->
+        // Rethrow the original quota exception in the caller, not on OkHttp's network thread.
+        return suspendCancellableCoroutine<Result<T>> { continuation ->
             val call = http.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             if (!continuation.isActive) return@suspendCancellableCoroutine
-            // A quota exception here must reach the caller without dispatch or conversion.
-            onDispatch()
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    continuation.resumeWithException(networkProblem(e))
+                    val failure = if (e is Refused) e.reason else networkProblem(e)
+                    continuation.resume(Result.failure(failure))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -164,13 +180,13 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
                             is IOException -> networkProblem(e)
                             else -> Problem("无法解析百炼回复，请稍后再试。")
                         }
-                        continuation.resumeWithException(problem)
+                        continuation.resume(Result.failure(problem))
                         return
                     }
-                    continuation.resume(result)
+                    continuation.resume(Result.success(result))
                 }
             })
-        }
+        }.getOrThrow()
     }
 
     private fun readOutput(response: Response): JSONObject {

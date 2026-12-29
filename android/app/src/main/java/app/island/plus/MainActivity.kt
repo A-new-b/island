@@ -1,6 +1,13 @@
 package app.island.plus
 
 import android.os.Bundle
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -74,14 +81,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); Outbound.preparePreview(this) }
+    private val clockChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = vm.refreshUsage()
+    }
+    override fun onStart() {
+        super.onStart()
+        Outbound.preparePreview(this)
+        ContextCompat.registerReceiver(this, clockChanges, IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
     override fun onResume() {
         super.onResume()
         Outbound.stop(this)
         allowed = Settings.canDrawOverlays(this)
         vm.refreshUsage()
     }
-    override fun onStop() { Outbound.releasePreview(); super.onStop() }
+    override fun onStop() { unregisterReceiver(clockChanges); Outbound.releasePreview(); super.onStop() }
 
     @Composable
     private fun IslandScreen(vm: IslandViewModel) {
@@ -200,6 +218,7 @@ private fun AccessDialog(vm: IslandViewModel) {
     val valid = n != null && n in 1..999
     val busy = vm.configuring
     AlertDialog(onDismissRequest = { if (!busy) vm.access = false }, containerColor = MaterialTheme.colorScheme.surface,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text("AI 设置", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -228,7 +247,7 @@ private fun AccessDialog(vm: IslandViewModel) {
                 onClick = { vm.setAccess(secret, keep, n!!, automatic, live = true, clear = false) }) { Text("启用百炼") }
         }, dismissButton = {
             TextButton(enabled = valid && !busy,
-                onClick = { vm.setAccess("", vm.remembered, n!!, false, live = false, clear = false) }) { Text("本地演示") }
+                onClick = { vm.setAccess("", keep, n!!, false, live = false, clear = false) }) { Text("本地演示") }
         })
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("清除本机 Key？") },
         text = { Text("会切回演示模式。你的收藏和原有档案会保留。") },

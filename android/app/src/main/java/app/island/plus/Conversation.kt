@@ -49,7 +49,7 @@ fun Conversation(
     busy: Boolean,
     onClose: () -> Unit,
     onSwitch: () -> Unit,
-    onSend: (String, Boolean) -> Unit,
+    onSend: (String, Boolean) -> Boolean,
     onRemember: (String) -> Unit,
     onClear: () -> Unit,
     onCancel: () -> Unit
@@ -71,9 +71,10 @@ fun Conversation(
     val send: () -> Unit = {
         if (allowed && draft.isNotBlank()) {
             val message = draft.trim()
-            draft = ""
-            focus.clearFocus()
-            onSend(message, search)
+            if (onSend(message, search)) {
+                draft = ""
+                focus.clearFocus()
+            }
         }
     }
 

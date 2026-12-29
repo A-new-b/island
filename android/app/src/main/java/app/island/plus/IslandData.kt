@@ -18,7 +18,9 @@ data class Work(
 }
 
 @Serializable data class Line(val text: String, val mine: Boolean, val gull: Boolean = false)
-@Serializable data class Anchor(val key: String = "", val index: Int = 0, val offset: Int = 0)
+@Serializable data class Anchor(val key: String = "", val index: Int = 0, val offset: Int = 0, val opened: String = "") {
+    fun indexIn(keys: List<String>) = keys.indexOf(key).takeIf { it >= 0 } ?: index.coerceIn(keys.indices)
+}
 @Serializable data class Signal(val topic: String, val kind: String, val weight: Int, val work: String = "")
 
 @Serializable
@@ -32,8 +34,19 @@ data class Profile(
     val memories: List<String> = emptyList(), val signals: List<Signal> = emptyList(),
     val paused: Boolean = false, val seen: Set<String> = emptySet(),
     val home: Anchor = Anchor(), val saved: Anchor = Anchor(), val batch: Int = 0,
-    val exhausted: Boolean = false, val lastAuto: String = ""
+    val exhausted: Boolean = false, val lastAuto: String = "",
+    val homeSearch: String? = null, val savedSearch: String? = null
 ) {
+    fun withSearch(savedTab: Boolean, term: String?) = if (savedTab)
+        copy(savedSearch = term?.take(120), saved = Anchor())
+    else copy(homeSearch = term?.take(120), home = Anchor())
+
+    fun feedback(w: Work, reduce: Boolean, auto: Boolean): Profile {
+        val next = if (reduce) copy(less = less + w.style) else copy(hidden = hidden + (w.id to w.title))
+        val signal = if (reduce) Signal(w.topic, "少看", 0, w.style) else Signal(w.topic, "隐藏", -2, w.id)
+        return if (reduce && w.style in less || !reduce && w.id in hidden) this else next.note(auto, signal)
+    }
+
     fun weights() = signals.groupBy { it.topic }.mapValues { (_, events) ->
         events.sumOf { it.weight }.coerceIn(-10, 10)
     }

@@ -1,7 +1,10 @@
 package app.island.plus
 
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -199,21 +202,54 @@ class BailianTest {
         assertEquals(1, server.requestCount)
     }
 
-    @Test fun cancellationDoesNotStartAnotherCall() = runBlocking {
+    @Test fun aConnectionFailureConsumesNoAllowance() = runBlocking {
+        val dispatches = AtomicInteger()
+        // Hold a loopback port without listening. No external DNS or provider is involved.
+        Socket().use { blocked ->
+            blocked.bind(InetSocketAddress("127.0.0.1", 0))
+            val url = server.url("/generation").newBuilder()
+                .host("127.0.0.1").port(blocked.localPort).build()
+            client = BailianClient(url, 1_500)
+            failure { search { dispatches.incrementAndGet() } }
+        }
+        assertEquals(0, dispatches.get())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun quotaWriteFailureStopsChatBeforeHeadersAndDoesNotBreakTheNextCall() = runBlocking {
+        val refused = IllegalStateException("无法保存用量")
+        val thrown = runCatching {
+            client.chat(KEY, "不能发出", "", emptyList(), false) { throw refused }
+        }.exceptionOrNull()
+        assertSame(refused, thrown)
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(answer("可以发送了"))
+        val dispatches = AtomicInteger()
+        val reply = client.chat(KEY, "可以发出", "", emptyList(), false) { dispatches.incrementAndGet() }
+        assertEquals("可以发送了", reply)
+        assertEquals(1, dispatches.get())
+        assertEquals(1, server.requestCount)
+        assertTrue(server.takeRequest().body.readUtf8().contains("可以发出"))
+    }
+
+    @Test fun cancellationAfterDispatchCountsExactlyOnce() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-        var dispatches = 0
-        val job = async(start = CoroutineStart.UNDISPATCHED) { search { dispatches++ } }
+        val dispatches = AtomicInteger()
+        val job = async(start = CoroutineStart.UNDISPATCHED) { search { dispatches.incrementAndGet() } }
         checkNotNull(server.takeRequest(3, TimeUnit.SECONDS))
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
-        assertEquals(1, dispatches)
+        assertEquals(1, dispatches.get())
         assertEquals(1, server.requestCount)
     }
 
-    @Test fun timeoutDoesNotRetry() = runBlocking {
+    @Test fun timeoutAfterDispatchCountsExactlyOnce() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         client = BailianClient(server.url("/generation"), 800)
-        assertTrue(failure { search() }.contains("超时"))
+        val dispatches = AtomicInteger()
+        assertTrue(failure { search { dispatches.incrementAndGet() } }.contains("超时"))
+        assertEquals(1, dispatches.get())
         assertEquals(1, server.requestCount)
     }
 
