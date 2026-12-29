@@ -10,6 +10,10 @@ data class RelatedReturn(
     val fromImports: Boolean = false
 )
 
+internal enum class RelatedBack(val description: String) {
+    CANCEL("取消查找"), RESULTS("回到结果"), ORIGIN("返回原列表")
+}
+
 internal data class RelatedUi(
     val seed: InterestSeed? = null,
     val source: String = "全部",
@@ -21,6 +25,12 @@ internal data class RelatedUi(
 ) {
     val specific get() = seed?.source in Related.platforms
     val label get() = if (source == "全部") "跨平台" else "只看 $source"
+    fun backAction(busy: Boolean) = when {
+        busy -> RelatedBack.CANCEL
+        choosing && items.isNotEmpty() -> RelatedBack.RESULTS
+        else -> RelatedBack.ORIGIN
+    }
+    fun hasResultsFor(scope: String) = scope == source && items.isNotEmpty()
     fun checkpoint(at: Anchor) = RelatedReturn(items, at, source, fromImports)
 }
 

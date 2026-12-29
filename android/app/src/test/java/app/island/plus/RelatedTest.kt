@@ -16,6 +16,33 @@ class RelatedTest {
         messages = listOf(Line("SECRET_CHAT", true)), memories = listOf("PRIVATE_MEMORY"),
         interests = listOf(InterestBatch("b", 1, listOf(repo.copy(tags = listOf("BATCH_ONLY"))))))
 
+    @Test fun backKeepsPreviouslyFoundWorksWhenChangingScopeReturnsNothing() {
+        val chooser = RelatedUi(repo, fromImports = true)
+        assertEquals(RelatedBack.ORIGIN, chooser.backAction(false))
+        val current = chooser.copy(items = Demo.items.take(3), choosing = false,
+            anchor = Anchor(index = 1, offset = 32))
+        val failed = current.copy(choosing = true, message = "没有同平台结果")
+        assertEquals(RelatedBack.RESULTS, failed.backAction(false))
+        assertEquals(current, failed.copy(choosing = false, message = ""))
+        assertEquals(RelatedBack.ORIGIN, current.backAction(false))
+    }
+
+    @Test fun firstBackDuringSearchOnlyCancelsThatSearch() {
+        val form = RelatedUi(repo, items = Demo.items.take(2))
+        assertEquals(RelatedBack.CANCEL, form.backAction(true))
+        assertEquals(RelatedBack.CANCEL, form.copy(items = emptyList()).backAction(true))
+        assertEquals(RelatedBack.RESULTS, form.backAction(false))
+    }
+
+    @Test fun priorResultsCanOnlyBeReusedUnderTheirOriginalScope() {
+        val form = RelatedUi(repo, source = "GitHub", items = Demo.items.take(2))
+        assertTrue(form.hasResultsFor("GitHub"))
+        assertFalse(form.hasResultsFor("全部"))
+        assertFalse(form.copy(items = emptyList()).hasResultsFor("GitHub"))
+        val restored = Related.resume(form.checkpoint(Anchor()))
+        assertEquals(RelatedBack.ORIGIN, restored.backAction(false))
+    }
+
     @Test fun requestUsesOnlyOneSelectedSeedForEitherScope() = runBlocking {
         val server = MockWebServer()
         server.start()

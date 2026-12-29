@@ -27,21 +27,13 @@ internal fun RelatedScreen(vm: IslandViewModel, ui: RelatedUi, open: (Work, Anch
                            alternatives: (Work, Anchor) -> Unit) {
     val s = vm.state
     val colors = MaterialTheme.colorScheme
-    fun back() {
-        when {
-            vm.busy -> vm.cancel()
-            ui.choosing && ui.items.isNotEmpty() -> vm.adjustRelated(false)
-            else -> vm.closeRelated()
-        }
-    }
-    BackHandler(onBack = ::back)
+    BackHandler(onBack = vm::backFromRelated)
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 60.dp)
                 .padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = ::back) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack,
-                        if (vm.busy) "取消查找" else if (ui.choosing && ui.items.isNotEmpty()) "回到结果" else "返回原列表")
+                IconButton(onClick = vm::backFromRelated) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, ui.backAction(vm.busy).description)
                 }
                 Text(if (ui.choosing) "找相似" else "相似作品", Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -106,7 +98,7 @@ private fun RelatedScope(vm: IslandViewModel, ui: RelatedUi, seed: InterestSeed)
     val s = vm.state
     var source by rememberSaveable(seed.id) { mutableStateOf(ui.source) }
     val colors = MaterialTheme.colorScheme
-    val cached = source == ui.source && ui.items.isNotEmpty()
+    val cached = ui.hasResultsFor(source)
     val summary = remember(seed) { Related.query(seed) }
     val terms = remember(seed) { Related.focus(seed) }
     var editing by remember { mutableStateOf(false) }
@@ -155,7 +147,7 @@ private fun RelatedScope(vm: IslandViewModel, ui: RelatedUi, seed: InterestSeed)
             s.real -> "只用这一条的主题、标题和必要简介。不会附上原链接、聊天或其他收藏。今日还可用 ${(s.limit - vm.used).coerceAtLeast(0)} 次。"
             else -> "只查本地演示选集，不消耗 AI 次数。结果会单独打开，原列表保持不变。"
         }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        if (ui.message.isNotBlank()) Text(ui.message, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
+        if (!cached && ui.message.isNotBlank()) Text(ui.message, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { if (vm.busy) vm.cancel() else vm.startRelated(source) }, enabled = summary.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
             if (vm.busy) {

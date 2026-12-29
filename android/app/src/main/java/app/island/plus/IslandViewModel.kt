@@ -68,6 +68,16 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         if (state.profile.relatedReturn != null) update(state.profile.copy(relatedReturn = null))
     }
 
+    // Both system Back and the toolbar must read the active state at event time.
+    // A callback retained from the first form has no previous results to return to.
+    fun backFromRelated() {
+        when (related?.backAction(busy) ?: return) {
+            RelatedBack.CANCEL -> cancel()
+            RelatedBack.RESULTS -> adjustRelated(false)
+            RelatedBack.ORIGIN -> closeRelated()
+        }
+    }
+
     fun adjustRelated(choosing: Boolean) {
         if (busy) return
         val old = related ?: return
@@ -88,7 +98,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val seed = form.seed ?: return
         if (busy || !form.choosing || !ready || configuring) return
         if (source != "全部" && (source != seed.source || !form.specific)) return
-        if (source == form.source && form.items.isNotEmpty()) {
+        if (form.hasResultsFor(source)) {
             adjustRelated(false)
             return
         }
