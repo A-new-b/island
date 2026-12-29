@@ -41,6 +41,8 @@ li::marker{color:#086449;font-weight:700}
 .device{margin:0;text-align:center}
 .device img{display:block;width:100%;height:auto;max-width:217px;border:5px solid #143832;border-radius:25px;box-shadow:0 9px 20px #14453424;margin:auto}
 .device figcaption{font-size:13px;color:#406659;margin-top:10px}
+.device.landscape{margin:16px auto 0}
+.device.landscape img{max-width:640px;border-radius:16px}
 header .device img{max-width:204px;border-color:#f9faf6}
 .question{display:flex;gap:16px;align-items:center;justify-content:space-between;background:#eff5f2;border-radius:14px;padding:12px 16px;margin-top:12px;font-weight:600}
 .question span{user-select:all}
@@ -86,6 +88,7 @@ section,aside,details{break-inside:avoid}
 #photo h3{font-size:15px}
 #photo button{padding:6px 15px;flex-shrink:0}
 #photo img{display:block;width:100%;height:auto;cursor:zoom-out}
+#photo.wide{width:min(96vw,1000px)}
 #photo:not([open]){display:none}
 html:has(#photo[open]){overflow:hidden}
 @media(max-width:650px){.enabled .show-home{display:inline-flex}
@@ -151,6 +154,10 @@ header p{text-shadow:0 1px 5px #0a342f}
 </section>
 <details><summary>伙伴、档案与位置怎么用</summary>
 <p>点「自己掌舵」切换到「自动学习」。两套推荐、聊天和浏览位置各自保存，收藏共用。换成远航海鸥或守塔猫时，当前档案的对话跟着保留。</p>
+<div id="wide-tip">
+<p>横屏看完作品也可以直接点伙伴。回岛后图和标题并排，伙伴在右上角「聊一聊」里。还没继续翻的话，转回竖屏会回到原来的位置。</p>
+<figure class="device landscape"><img loading="lazy" src="SHOT_WIDE" width="1560" height="720" alt="守塔猫横屏回岛，书本配图在左，读书卡标题和推荐理由在右"><figcaption>横屏回岛后仍能认出刚才的作品</figcaption></figure>
+</div>
 <p>在列表中向下滑后，点底栏当前页的向上箭头回顶部，再点向下箭头回到刚才的位置。看完外面的作品，点浮窗会直接回到原卡。</p>
 <p>闲聊用「新话题」开头可跳过旧对话。如果想让伙伴参考记住的事，用「按我的偏好」开头。找作品时会参考当前偏好和近期主动记忆。</p>
 </details>
@@ -207,6 +214,7 @@ if(typeof photo.showModal === 'function'){
  const showImage = n=>{
   const view=n.cloneNode(false)
   view.loading='eager'
+  photo.classList.toggle('wide',n.width>n.height || Number(n.getAttribute('width'))>Number(n.getAttribute('height')))
   byId('photo-title').textContent = n.closest('figure').querySelector('figcaption')?.textContent || '发现页 · 免 Key 演示'
   photo.querySelector('img')?.remove()
   photo.append(view)

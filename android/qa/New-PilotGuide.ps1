@@ -38,12 +38,17 @@ $source = $source.Replace('BUILD_LABEL', "V$code").Replace('VERSION_NAME', $vers
 $source = $source.Replace('APK_HASH', $checksData.sha256.ToLowerInvariant()).Replace('APK_NAME', $name)
 $hero = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\assets\isle.webp')).Path
 $source = $source.Replace('HERO_IMAGE', 'data:image/webp;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($hero)))
-foreach ($kind in 'home','fallback','import','batch','similar') {
-    $file = Join-Path $images "v$code-$kind.png"
+$kinds = @('home','fallback','import','batch','similar')
+if ($code -ge 19) { $kinds += 'wide' }
+else { $source = $source -replace '(?s)<div id="wide-tip">.*?</div>\n', '' }
+foreach ($kind in $kinds) {
+    $label = if ($kind -eq 'wide') { 'rotate-landscape-at-return' } else { $kind }
+    $file = Join-Path $images "v$code-$label.png"
     $bytes = [IO.File]::ReadAllBytes($file)
-    # Unmodified portrait captures. Recheck the guide layout if the AVD changes.
-    if ($bytes.Length -lt 24 -or [Convert]::ToHexString($bytes, 0, 24) -cne '89504E470D0A1A0A0000000D49484452000002D000000618') {
-        throw "Expected a 720 x 1560 PNG for $kind"
+    # Verify orientation as well as the raw, unmodified screenshot dimensions.
+    $size = if ($kind -eq 'wide') { '00000618000002D0' } else { '000002D000000618' }
+    if ($bytes.Length -lt 24 -or [Convert]::ToHexString($bytes, 0, 24) -cne ('89504E470D0A1A0A0000000D49484452' + $size)) {
+        throw "PNG size or orientation mismatch for $kind"
     }
     $marker = "SHOT_" + $kind.ToUpperInvariant()
     if (-not $source.Contains($marker)) { throw "Missing screenshot marker for $kind" }
