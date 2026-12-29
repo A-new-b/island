@@ -1,0 +1,20 @@
+<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#62c1fb"/><stop offset=".63" stop-color="#def6fb"/><stop offset="1" stop-color="#fff6cb"/></linearGradient>
+  <clipPath id="round"><circle r="64" cx="64" cy="64"/></clipPath>
+ </defs>
+ <g clip-path="url(#round)">
+  <path fill="url(#sky)" d="M0 0H128V128H0Z"/>
+  <circle cx="87" cy="59" r="28" fill="#ffbb32"/>
+  <path fill="#fffefa" d="M83 25Q87 16 96 18Q108 1 117 18Q128 15 133 25ZM-10 56Q-1 42 9 49Q17 30 33 50L37 56Z"/>
+  <path fill="#2096be" d="M0 84H128V128H0Z"/>
+  <path fill="#52d4ce" d="M0 88Q66 96 128 85L120 97L56 111L9 104Z"/>
+  <path fill="#ffda79" d="M6 91Q38 72 63 77Q82 75 121 91Q71 98 6 91Z"/>
+  <path fill="#138062" d="M12 88Q22 76 34 78Q53 64 71 77Q87 73 105 87Q56 91 12 88Z"/>
+  <path fill="#093f48" d="M52 82C58 58 41 50 31 44Q52 50 57 56L51 33L59 37L62 53L72 39Q74 44 78 44Q57 58 64 80Z"/>
+  <path fill="#076553" d="M20 36Q19 28 30 29Q33 15 48 19C59 5 79 13 79 23Q92 26 86 35C96 45 79 53 69 47Q60 56 47 47C43 55 16 51 20 36Z"/>
+  <path fill="#2b9e58" d="M25 32Q28 26 34 26Q36 16 49 18Q66 2 78 22Q77 30 70 31Q66 42 54 34Q42 41 40 34Q30 40 25 32Z"/>
+  <path fill="#95d447" d="M43 25Q41 18 50 18Q64 5 75 20Q63 17 59 24Q49 20 43 25M64 70Q76 72 84 78Q95 76 105 86Q84 81 77 83Z"/>
+  <path fill="#fff7cd" d="M13 99Q49 102 67 99Q52 105 13 99M61 108Q93 104 113 105Q95 110 61 108M40 115H70Q57 120 40 115"/>
+ </g>
+</svg>

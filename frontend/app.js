@@ -3,7 +3,7 @@ const root=$('#app'), modal=$('#dialog')
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const topics={'全部':'layout-grid','摄影':'camera','编程':'code-xml','生活':'coffee','自然':'trees','手作':'hammer'}
 const routes={discover:['发现','compass'],saved:['收藏','bookmark'],prefs:['偏好','sliders-horizontal']}
-const defaults={interests:Object.keys(topics).slice(1),wish:'喜欢真实的创作过程、亲身实践和有用的生活经验。',avoid:['贩卖焦虑','营销软文','标题党','AI 流水文'],blocked:[],less:[],saved:[],ai:[],provider:'dash'}
+const defaults={interests:Object.keys(topics).slice(1),wish:'喜欢真实的创作过程、亲身实践和有用的生活经验。',avoid:['贩卖焦虑','营销软文','标题党','AI 流水文'],blocked:[],less:[],saved:[],ai:[],positive:[]}
 const photoSrc=name=>'assets/'+name+'.jpg'
 let state={...defaults}
 try { Object.assign(state,JSON.parse(localStorage.getItem('island-v1'))) } catch {}
@@ -46,6 +46,7 @@ function card(x){
   </a>
   <div class="foot">
    <button data-do="why">${icon('sparkles',15)}推荐理由</button>
+   <button class="ic ${state.positive.includes(x.url)?'marked':''}" data-do="worth" aria-label="值得看" title="值得看" aria-pressed="${state.positive.includes(x.url)}">${icon('thumbs-up',18)}</button>
    <button class="ic ${saved?'marked':''}" data-do="save" aria-label="${saved?'取消收藏':'收藏'}" aria-pressed="${saved}">${icon('bookmark',19)}</button>
    <button class="ic" data-do="more" aria-label="更多操作">${icon('ellipsis')}</button>
   </div>
@@ -55,9 +56,19 @@ const button=(doit,txt,sym,cl='')=>`<button class="${cl}" data-do="${doit}">${sy
 function empty(title,desc,act){
  return `<div class="empty">${icon('waves',36)}<h2>${title}</h2><p>${desc}</p>${act}</div>`
 }
+let fresh=new Set()
+const styleKey=x=>x.topic+' · '+x.style
 function getFeed(){
- const interest=x=>state.interests.some(i=>(x.topic+x.title+x.reason).toLowerCase().includes(i.toLowerCase()))
- const score=x=>(x.query?5:0)+(interest(x)?2:0)-(state.less.includes(x.style)?3:0)
+ const yes=all().filter(x=>state.positive.includes(x.url))
+ const score=x=>{
+  const tags=state.interests.filter(i=>(x.topic+x.title+x.reason).toLowerCase().includes(i.toLowerCase()))
+  let value=tags.length?2:0
+  if(yes.some(p=>p.topic===x.topic))value+=1
+  if(yes.some(p=>p.topic===x.topic&&p.style===x.style))value+=1
+  if(state.less.includes(styleKey(x))||state.less.includes(x.style))value-=5
+  if(state.avoid.some(word=>x.title.includes(word)))value-=4
+  return value+(fresh.has(x.url)?12:0)
+ }
  return (page()==='saved'? state.saved.map(u=>all().find(x=>x.url===u)).filter(Boolean)
   : all().filter(x=>!state.blocked.includes(x.url)).sort((a,b)=>score(b)-score(a)))
   .filter(x=> (topic==='全部'||x.topic===topic)&&(kind==='全部'||typeOf(x)===kind)&&(source==='全部'||sourceOf(x)===source))
@@ -87,7 +98,7 @@ function render(){
   </div>
  </div>
  ${filter?`<div class="notice">${esc([kind,source].filter(s=>s!=='全部').join(' · '))} ${button('reset','清除筛选','x')}</div>`:''}
- ${body.length?`<div class="grid">${body.map(card).join('')}</div><div class="end">${isSaved?'已收藏 '+feed.length+' 条':(state.ai.length?'联网结果与岛上选集 · 主题配图':'岛上选集 · 体验内容与主题配图')}${!isSaved&&feed.length>6?button('refresh','换一批','refresh-cw'):''}</div>`:
+ ${body.length?`<div class="grid">${body.map(card).join('')}</div><div class="end">${isSaved?'已收藏 '+feed.length+' 条':(state.ai.length?'探索结果与岛上选集 · 主题配图':'岛上选集 · 体验内容与主题配图')}${!isSaved&&feed.length>6?button('refresh','换一批','refresh-cw'):''}</div>`:
  isSaved&&!state.saved.length ?empty('还没有收藏','看到喜欢的内容，点一下书签就能留在这里。','<a class="primary" href="#discover">去发现</a>'):
  empty('没有符合条件的内容','可以换个筛选条件，或让 AI 找找新内容。',button('reset','查看全部',null,'primary')+button('explore','AI 探索','sparkles'))}`
  const active=$('.topics [aria-pressed=true]')
@@ -115,7 +126,7 @@ function prefs(){
  <p class="note">话题会影响选集排序。具体描述和希望少看的内容用于下次 AI 探索。</p>
  <div class="formfoot"><button class="primary" type="submit">保存偏好</button><button type="submit" name="go">保存并探索</button></div>
  </form>
- <div class="panel">${entry('反馈记录',`已隐藏 ${state.blocked.length} 条 · 已减少 ${state.less.length} 种表达`,'feedback','history')}</div></section>`
+ <div class="panel">${entry('反馈记录',`值得看 ${state.positive.length} 条 · 已隐藏 ${state.blocked.length} 条 · 已减少 ${state.less.length} 种表达`,'feedback','history')}</div></section>`
  const chosen=new Set(state.interests),avoid=new Set(state.avoid)
  const list=new Set([...Object.keys(topics).slice(1),...state.interests])
  function chips(el,options,set){
@@ -144,19 +155,20 @@ function prefs(){
   state.avoid=[...avoid]
   state.wish=e.target.elements.wish.value.trim()
   save()
+  fresh.clear()
   if(e.submitter?.name==='go')explore()
   else notify('偏好已保存')
  }
 }
 let selected
 function feedback(){
- const rows=state.less.map(t=>[t,'less',t]).concat(state.blocked.map(url=>[all().find(x=>x.url===url)?.title||url,'blocked',url]))
- dialog('反馈记录',rows.length?rows.map(([txt,list,val])=>`<div class="row"><span>${list==='less'?'少看：':'隐藏：'}${esc(txt)}</span><button data-list="${list}" data-val="${esc(val)}">恢复</button></div>`).join(''):'<p class="note">还没有隐藏内容或减少过某种表达。</p>')
+ const rows=state.positive.map(url=>[all().find(x=>x.url===url)?.title||url,'positive',url]).concat(state.less.map(t=>[t,'less',t])).concat(state.blocked.map(url=>[all().find(x=>x.url===url)?.title||url,'blocked',url]))
+ dialog('反馈记录',rows.length?rows.map(([txt,list,val])=>`<div class="row"><span>${list==='positive'?'值得看：':list==='less'?'少看：':'隐藏：'}${esc(txt)}</span><button data-list="${list}" data-val="${esc(val)}">恢复</button></div>`).join(''):'<p class="note">还没有隐藏内容或减少过某种表达。</p>')
 }
 function hide(style){
  const oldBlocked=state.blocked,oldLess=state.less
  state.blocked=[...new Set([...state.blocked,selected.url])]
- if(style)state.less=[...new Set([...state.less,selected.style])]
+ if(style)state.less=[...new Set([...state.less,styleKey(selected)])]
  modal.close();save();render()
  notify(style?'保留话题，减少「'+selected.style+'」':'已隐藏这条内容',()=>{
   state.blocked=oldBlocked;state.less=oldLess;save();render()
@@ -231,6 +243,15 @@ document.addEventListener('click',e=>{
    if(far) $('.bar').scrollIntoView({behavior:'smooth'})
    break
   }
+  case 'worth':{
+   const u=selected.url,was=state.positive.includes(u)
+   state.positive=was?state.positive.filter(url=>url!==u):[u,...state.positive].slice(0,80)
+   save()
+   b.classList.toggle('marked',!was)
+   b.setAttribute('aria-pressed',!was)
+   notify(was?'已撤销反馈':'值得看 · 下次优先类似内容')
+   break
+  }
   case 'save':{
    let u=selected.url,was=state.saved.includes(u)
    state.saved=was?state.saved.filter(x=>x!==u):[u,...state.saved]
@@ -254,11 +275,12 @@ document.addEventListener('click',e=>{
   case 'prefs':modal.close();location.hash='prefs';break
   case 'why':{
    const {style,topic:t,query,reason}=selected
-   const why=state.interests.includes(t)?'你选择了「'+t+'」作为感兴趣的话题。':'这条内容来自'+(query?'你的联网探索。':'岛上体验选集。')
+   const why=state.interests.includes(t)?'你选择了「'+t+'」作为感兴趣的话题。':'这条内容来自'+(query?(selected.origin||'联网搜索')+'。':'岛上体验选集。')
    dialog('推荐理由',`<p class="quote">${esc(why)}${esc(reason)}</p>
-    <p class="note">${esc(style)} · ${query?'AI 探索，依据搜索结果整理，内容以原站为准':'编辑选集，依据本地偏好排序'}。配图仅示意。</p>${entry('调整这条推荐','隐藏此条，或保留话题换种讲法','more','sliders-horizontal')}`)
+    <p class="note">${esc(style)} · ${query?'内容以原站为准':'编辑选集，依据本地偏好排序'}。配图仅示意。</p>${entry('调整这条推荐','隐藏此条，或保留话题换种讲法','more','sliders-horizontal')}`)
    break
   }
  }
 })
 render()
+restorePosition()

@@ -1,7 +1,17 @@
 # Dependencies and generated bundles
 node_modules/
 dist/
-/Island.html
+Island.html
+*.db
+*.db-*
+__pycache__/
+.venv/
+*.apk
+*.jks
+*.keystore
+local.properties
+**/build/
+.gradle/
 
 # Local environment and credentials
 .env

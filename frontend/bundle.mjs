@@ -7,6 +7,7 @@ const data = (name, type) => 'data:image/'+type+';base64,'+readFileSync('assets/
 const photos = Object.fromEntries(readdirSync('assets').filter(name=>name.endsWith('.jpg')).map(name=>[name.slice(0,-4),data(name,'jpeg')]))
 const css = read('style.css').replace('assets/isle.webp',data('isle.webp','webp'))
 const page = read('index.html')
+  .replace(/<meta http-equiv="Content-Security-Policy".*?>/, '')
   .replace('<link rel="manifest" href="manifest.webmanifest">','')
   .replaceAll('assets/logo.svg',data('logo.svg','svg+xml'))
   .replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+css+'</style>')
