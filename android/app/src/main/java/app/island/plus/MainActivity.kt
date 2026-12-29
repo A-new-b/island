@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         BackHandler(enabled = s.tab != 0 && !vm.chat && !vm.access) { vm.tab(0) }
+        BackHandler(enabled = s.tab == 0 && p.previous != null && !vm.chat && !vm.access) { vm.restoreList() }
         fun talk() { vm.beginChat() }
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             Surface(color = MaterialTheme.colorScheme.surface) {
@@ -202,9 +203,12 @@ class MainActivity : ComponentActivity() {
         if (vm.chat) key(s.slot) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Conversation(p.messages, s.gull, !s.real, (s.limit - vm.used).coerceAtLeast(0), vm.busy,
-                    { vm.chat = false }, vm::swapPet, vm::ask,
+                    { vm.cancel(); vm.chat = false }, vm::swapPet, { text, search -> vm.ask(text, search) },
                     { word -> vm.update(p.copy(memories = (p.memories + word).distinct().takeLast(30)));vm.notifyUser("已记在当前档案") },
-                    { vm.cancel();vm.update(p.copy(messages = emptyList())) }, vm::cancel)
+                    { vm.cancel();vm.update(p.copy(messages = emptyList())) }, vm::cancel,
+                    startSearch = vm.startSearch, filters = p.resumeList().filters(), initialDraft = vm.initialDraft,
+                    onSendUnfiltered = { vm.ask(it, search = true, ignoreOnce = true) },
+                    conflict = vm.conflict?.label, onRelax = vm::relax)
             }
         }
         if (vm.access) AccessDialog(vm)

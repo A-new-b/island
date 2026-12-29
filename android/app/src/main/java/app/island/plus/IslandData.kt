@@ -36,7 +36,9 @@ data class Profile(
     val paused: Boolean = false, val seen: Set<String> = emptySet(),
     val home: Anchor = Anchor(), val saved: Anchor = Anchor(), val batch: Int = 0,
     val exhausted: Boolean = false, val lastAuto: String = "",
-    val homeSearch: String? = null, val savedSearch: String? = null
+    val homeSearch: String? = null, val savedSearch: String? = null,
+    val reserve: List<Work> = emptyList(), val shown: Set<String> = emptySet(),
+    val previous: ReturnList? = null, val autoClaimed: Boolean = false
 ) {
     fun withSearch(savedTab: Boolean, term: String?) = if (savedTab)
         copy(savedSearch = term?.take(120), saved = Anchor())
@@ -70,18 +72,22 @@ data class Profile(
         if (topic != "全部") append("；话题：").append(topic)
     }
 
-    fun rank(candidates: List<Work>, auto: Boolean, intent: String = query): List<Work> {
-        val guard = DemoMatch(intent)
-        val scores = if (auto) weights() else emptyMap()
+    fun permitted(candidates: List<Work>, guard: DemoMatch = DemoMatch(query)): List<Work> {
         val bans = avoid.split('、', '，', ',', '\n', '；').map(String::trim).filter(String::isNotBlank)
         return candidates.distinctBy { it.id }.filter { w ->
             w.id !in hidden && !guard.excludes(w) &&
                 bans.none { term -> listOf(w.title, w.style, w.topic).any { it.contains(term, true) } }
-        }.sortedByDescending { w ->
+        }
+    }
+
+    fun rank(candidates: List<Work>, auto: Boolean, intent: String = query): List<Work> {
+        val guard = DemoMatch(intent)
+        val scores = if (auto) weights() else emptyMap()
+        return permitted(candidates, guard).map { w ->
             val match = if (guard.boosts(w.topic)) 60 else 0
             val interest = if (w.topic.isNotBlank() && wish.contains(w.topic, true)) 5 else 0
-            match + interest + (scores[w.topic] ?: 0) - (if (w.style in less) 18 else 0)
-        }
+            w to (match + interest + (scores[w.topic] ?: 0) - (if (w.style in less) 18 else 0))
+        }.sortedByDescending { it.second }.map { it.first }
     }
 }
 

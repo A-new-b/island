@@ -19,6 +19,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+internal class NoSources(message: String) : IOException(message)
+
 /** The application never accepts an endpoint from user input or model output. */
 internal object Bailian : BailianClient(
     "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation".toHttpUrl()
@@ -82,7 +84,7 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
             .put("近期要求", recent(history, query))
         return request(key, SEARCH_PROMPT, data, options, onDispatch) { answer, output ->
             val hits = output.optJSONObject("search_info")?.optJSONArray("search_results")
-            if (hits == null || hits.length() == 0) throw Problem("没有检索到来源，请换个话题或来源。")
+            if (hits == null || hits.length() == 0) throw NoSources("没有检索到来源，请换个话题或来源。")
             works(answer, hits, source, key.trim())
         }
     }
@@ -176,7 +178,7 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
                         }
                     } catch (e: Exception) {
                         val problem = when (e) {
-                            is Problem -> e
+                            is Problem, is NoSources -> e
                             is IOException -> networkProblem(e)
                             else -> Problem("无法解析百炼回复，请稍后再试。")
                         }
@@ -236,7 +238,7 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
             result.add(Work(url, title.take(180), topic, style, reason, photo))
             if (result.size == PHOTOS.size) break
         }
-        if (result.isEmpty()) throw Problem("没有找到能核对来源的作品，请换个话题或来源。")
+        if (result.isEmpty()) throw NoSources("没有找到能核对来源的作品，请换个话题或来源。")
         return result
     }
 

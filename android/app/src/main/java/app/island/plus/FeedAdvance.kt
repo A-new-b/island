@@ -20,7 +20,7 @@ class FeedAdvance {
             tail.slot.isNotBlank() && tail.batch >= 0
     }
 
-    private val claimed = mutableSetOf<Tail>()
+    private val claimed = linkedSetOf<Tail>()
     private var start: Sample? = null
 
     /** Pass null if the displayed list is not eligible for continuation. */
@@ -43,6 +43,8 @@ class FeedAdvance {
         // For short feeds, wait until the last card actually appears.
         val threshold = if (sample.count <= 2) sample.count else sample.count - 1
         if (!advanced || sample.lastWorkIndex < threshold) return false
-        return claimed.add(sample.tail)
+        if (!claimed.add(sample.tail)) return false
+        if (claimed.size > 64) claimed.remove(claimed.first())
+        return true
     }
 }

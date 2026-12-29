@@ -31,10 +31,59 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     val feedAdvance = FeedAdvance()
     var visibleCard: Work? = null
     private var chatCard: Work? = null
-    fun beginChat() {
+    var startSearch by mutableStateOf(false)
+        private set
+    var initialDraft by mutableStateOf("")
+        private set
+    internal var conflict by mutableStateOf<Relaxation?>(null)
+        private set
+    var appending by mutableStateOf(false)
+        private set
+
+    fun beginChat(search: Boolean = false, draft: String = "") {
         touched()
+        feedAdvance.cancel()
+        startSearch = search
+        initialDraft = draft.take(120)
+        conflict = null
         chatCard = if (state.tab == 0) visibleCard else null
         chat = true
+    }
+
+    fun extendSearch(text: String) {
+        beginChat(true, text)
+        if (!state.real && text.isNotBlank()) ask(text, true)
+    }
+
+    fun restoreList() {
+        touched()
+        cancel()
+        update(state.profile.resumeList())
+        scrollToken++
+    }
+
+    fun relax() {
+        val choice = conflict ?: return
+        if (busy) return
+        if (choice.choices.isEmpty()) {
+            ask(choice.query, search = true, ignoreOnce = true)
+            return
+        }
+        // The previous response already contains eligible works. Reuse it without a second network turn.
+        val next = state.profile.searchScope(true)
+        val list = Browse.matches(next, choice.choices, state.auto, choice.query, state.real)
+        if (list.isEmpty()) {
+            conflict = null
+            notifyUser("这些候选已被排除，请换个方向")
+            return
+        }
+        val p = Browse.display(next, list, choice.query, false, state.real,
+            exhausted = !state.real && list.size <= Browse.BATCH, freshTask = true)
+        update(p.copy(messages = (p.messages + Line("这次已放宽筛选，结果在发现页。", false, state.gull, local = true)).takeLast(60)))
+        conflict = null
+        chat = false
+        scrollToken++
+        tab(0)
     }
     var scrollToken by mutableIntStateOf(0)
         private set
@@ -106,7 +155,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         if (started || !ready) return
         started = true
         val p = state.profile
-        if (restoring || state.tab != 0 || !state.real || !state.automatic || !hasKey ||
+        if (restoring || state.tab != 0 || !state.real || !state.automatic || !hasKey || p.previous != null ||
             p.lastAuto == LocalDate.now().toString() || p.home.index > 0 || p.home.offset > 0 ||
             p.homeSearch != null || p.home.opened.isNotBlank() || p.query.isNotBlank()) return
         update(p.copy(lastAuto = LocalDate.now().toString()))
@@ -120,7 +169,13 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun update(p: Profile) = change(state.update(p))
     fun touched() { interacted = true }
-    fun tab(i: Int) { touched(); if (i != state.tab) change(state.copy(tab = i)) }
+    fun tab(i: Int) {
+        touched()
+        if (i != state.tab) {
+            if (appending) cancel()
+            change(state.copy(tab = i))
+        }
+    }
     fun switch() {
         cancel()
         change(state.copy(auto = !state.auto).seeded())
@@ -128,6 +183,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun swapPet() = change(state.copy(gull = !state.gull))
     fun cancel() {
+        conflict = null
+        appending = false
         feedAdvance.cancel()
         generation++
         running?.cancel()
@@ -175,7 +232,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
 
     fun chooseFilter(source: String, format: String, topic: String) {
         cancel()
-        val p = state.profile.copy(source = source, format = format, topic = topic, exhausted = false, home = Anchor())
+        val p = state.profile.copy(source = source, format = format, topic = topic, exhausted = false,
+            home = Anchor(), previous = null, autoClaimed = false, homeSearch = null)
         if (!state.real) {
             val options = p.rank(Demo.items, state.auto).filter(p::accepts).filter(DemoMatch(p.query)::matches)
             update(p.copy(feed = options.take(6), batch = 1, exhausted = options.size <= 6))
@@ -187,6 +245,12 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         if (!ready || state.slot != slot || tab != state.tab || tab == 2) return
         val p = state.profile
         update(if (tab == 0) p.copy(home = a) else p.copy(saved = a))
+    }
+
+    fun markShown(slot: String, ids: Set<String>) {
+        if (ids.isEmpty() || state.slot != slot || state.tab != 0 || !state.real) return
+        val p = state.profile
+        if (!p.shown.containsAll(ids)) update(p.copy(shown = p.shown + ids))
     }
 
     suspend fun prepareOpen(w: Work, anchor: Anchor): Boolean {
@@ -208,7 +272,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         notifyUser(if (style) "后续会减少这种讲法，当前作品保留" else "已隐藏，可在偏好里恢复")
     }
 
-    fun ask(text: String, search: Boolean): Boolean {
+    fun ask(text: String, search: Boolean, ignoreOnce: Boolean = false): Boolean {
         if (busy || !ready || configuring || text.isBlank()) return false
         if ((key.isNotBlank() && text.contains(key)) || Regex("(?i)sk-[A-Za-z0-9_-]{12,}").containsMatchIn(text)) {
             notifyUser("这段话可能含有 Key，请删去后重试")
@@ -224,14 +288,26 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (state.real && !hasKey) { access = true;return false }
         if (state.real && used >= state.limit) { refreshUsage(); return false }
-        request(text.trim(), search, fromChat = true)
+        request(text.trim(), search, fromChat = true, ignoreOnce = ignoreOnce)
         return true
     }
 
     fun loadMore(automatic: Boolean) {
-        if (state.tab != 0 || busy || state.profile.exhausted || pending != null) return
-        if (automatic && state.real && (!state.automatic || !hasKey || used >= state.limit)) return
-        request(state.profile.query, true, append = true)
+        val s = state
+        val p = s.profile
+        if (s.tab != 0 || busy || p.exhausted || pending != null || chat || access || p.homeSearch != null) return
+        if (s.real) {
+            Browse.cached(p)?.let {
+                update(it)
+                notifyUser("已接上本地新作品 · 没用 AI 次数")
+                return
+            }
+            if (automatic) {
+                if (p.autoClaimed || !s.automatic || !hasKey || used >= s.limit || configuring) return
+                update(p.copy(autoClaimed = true))
+            }
+        }
+        request(p.query, true, append = true)
     }
 
     fun refresh() {
@@ -241,17 +317,17 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun acceptPending() {
         pending?.let { results ->
             val p = state.profile
-            update(p.copy(feed = results, home = Anchor(), batch = p.batch + 1, exhausted = false))
+            update(Browse.display(p, results, "", append = false, live = true, exhausted = false))
             scrollToken++
         }
         pending = null
     }
 
     private fun request(text: String, search: Boolean, append: Boolean = false, daily: Boolean = false,
-                        fromChat: Boolean = false) {
+                        fromChat: Boolean = false, ignoreOnce: Boolean = false) {
         if (busy || !ready || configuring) return
         val s = state
-        val p = s.profile
+        val p = if (search && fromChat) s.profile.searchScope(ignoreOnce) else s.profile
         if (s.real && !hasKey) { if (!daily) access = true;return }
         if (s.real && used >= s.limit) { notifyUser("今天的 AI 次数已用完，可查看缓存或调整上限");return }
         val ticket = ++generation
@@ -260,8 +336,10 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val query = if (append && text.isNotBlank()) "$text。请补充其他作品，避开刚才列出的内容。" else text
         val match = DemoMatch(text)
         val topic = match.positiveTopic
-        if (fromChat) update(Dialogue.begin(p, text))
+        if (fromChat) update(Dialogue.begin(s.profile, text))
         busy = true
+        appending = append
+        conflict = null
         pending = null
         running = viewModelScope.launch {
             fun current() = generation == ticket && state.slot == s.slot
@@ -291,16 +369,24 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     Bailian.search(token, q, p.preference(s.auto), p.source, history, charge)
                 } else { delay(180); Demo.items }
                 if (!current()) return@launch
-                val now = state.profile
+                val now = if (fromChat) state.profile.searchScope(ignoreOnce) else state.profile
                 val previousIds = now.feed.mapTo(hashSetOf()) { it.id }
-                var sorted = now.rank(candidates, s.auto, text).filter(now::accepts)
-                if (!s.real) sorted = sorted.filter(match::matches)
+                val all = Browse.matches(now, candidates, s.auto, text, s.real)
+                val sorted = all.filter(now::accepts)
                 val fresh = if (append) sorted.filterNot { it.id in previousIds || it.id in now.seen }
                     else sorted.sortedBy { when { it.id in now.seen -> 2; !fromChat && it.id in previousIds -> 1; else -> 0 } }
                 val batch = fresh.take(6)
                 if (batch.isEmpty()) {
                     if (append) update(now.copy(exhausted = true))
-                    val tip = if (append) "暂时没有新作品了" else if (s.real) "没有符合筛选条件的作品，试试调整筛选" else "演示选集里暂无匹配，试试摄影、编程或生活"
+                    if (fromChat && !ignoreOnce && now.filters().isNotBlank() && (all.isNotEmpty() || s.real)) {
+                        conflict = Relaxation(text, all)
+                    }
+                    val tip = when {
+                        append -> "暂时没有新作品了"
+                        conflict != null -> "「${now.filters()}」范围内没有符合的作品。可以只为这次查找放宽筛选。"
+                        s.real -> "没有符合条件的作品，试试换个说法"
+                        else -> "演示选集里暂无匹配，试试摄影、编程或生活"
+                    }
                     if (fromChat) addReply(tip) else notifyUser(tip)
                     return@launch
                 }
@@ -308,10 +394,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     pending = batch
                     return@launch
                 }
-                val feed = if (append) now.feed + batch else batch
-                update(now.copy(feed = feed, query = text, home = if (append) now.home else Anchor(),
-                    homeSearch = if (append) now.homeSearch else null,
-                    batch = now.batch + 1, exhausted = (!s.real && fresh.size <= 6) || feed.size >= 300))
+                update(Browse.display(now, batch, text, append, s.real, !s.real && fresh.size <= Browse.BATCH,
+                    freshTask = fromChat))
                 if (!append) scrollToken++
                 if (fromChat) {
                     addReply("为你挑出 ${batch.size} 条${if (s.real) "作品" else "演示作品"}，已经放在发现页。", success = true)
@@ -326,10 +410,11 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     is IllegalStateException -> if (e.message?.contains("次数") == true) "今天的 AI 次数已用完" else "请求未能完成，请检查用量设置"
                     else -> "这次没有完成，请稍后再试"
                 }
-                if (append) update(state.profile.copy(exhausted = true))
+                if (fromChat && search && !ignoreOnce && p.filters().isNotBlank() &&
+                    e is NoSources) conflict = Relaxation(text, emptyList())
                 if (fromChat) addReply(message) else notifyUser(message)
             } finally {
-                if (current()) { busy = false; running = null }
+                if (current()) { busy = false; appending = false; running = null }
                 if (s.real) refreshUsage()
             }
         }

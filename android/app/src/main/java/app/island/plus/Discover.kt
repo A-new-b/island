@@ -32,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -75,6 +77,17 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
         }.collect { vm.visibleCard = it }
     }
     DisposableEffect(Unit) { onDispose { vm.visibleCard = null } }
+    LaunchedEffect(scroll, keys) {
+        if (saved || !s.real) return@LaunchedEffect
+        snapshotFlow {
+            val info = scroll.layoutInfo
+            info.visibleItemsInfo.filter { item ->
+                item.index in 1..list.size &&
+                    minOf(item.offset + item.size, info.viewportEndOffset) - maxOf(item.offset, info.viewportStartOffset) >=
+                    minOf(item.size, info.viewportSize.height) / 3
+            }.mapNotNull { it.key as? String }.toSet()
+        }.collect { vm.markShown(s.slot, it) }
+    }
     fun position(): Anchor {
         val i = scroll.firstVisibleItemIndex.coerceIn(latestKeys.indices)
         return Anchor(latestKeys[i], i, scroll.firstVisibleItemScrollOffset)
@@ -97,8 +110,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 }
             }
     }
-    val eligible = !saved && !searching && !vm.chat && !vm.busy &&
-        !p.exhausted && vm.pending == null && (!s.real || s.automatic)
+    val eligible = !saved && !searching && !vm.chat && !vm.access && !filter && !vm.busy &&
+        !p.exhausted && vm.pending == null && (!s.real || p.reserve.isNotEmpty() || s.automatic && !p.autoClaimed)
     val tail = list.lastOrNull()?.takeIf { eligible }?.let {
         FeedAdvance.Tail(s.slot, p.batch, it.id, p.source, p.format, p.topic, p.query)
     }
@@ -113,10 +126,12 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 scroll.firstVisibleItemScrollOffset, last)
         }
         var active: DragInteraction.Start? = null
+        var settling: Job? = null
         try {
             scroll.interactionSource.interactions.collect { event ->
                 when (event) {
                     is DragInteraction.Start -> {
+                        settling?.cancel()
                         active = event
                         vm.touched()
                         policy.begin(sample())
@@ -127,20 +142,26 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                     }
                     is DragInteraction.Stop -> if (active === event.start) {
                         active = null
-                        if (policy.finish(sample(), scroll.lastScrolledForward)) vm.loadMore(true)
+                        // Include the fling only when it belongs to this specific touch.
+                        settling = launch {
+                            withFrameNanos { }
+                            snapshotFlow { scroll.isScrollInProgress }.first { !it }
+                            if (policy.finish(sample(), scroll.lastScrolledForward)) vm.loadMore(true)
+                        }
                     }
                     else -> Unit
                 }
             }
         } finally {
-            if (active != null) policy.cancel()
+            settling?.cancel()
+            policy.cancel()
         }
     }
     val color = MaterialTheme.colorScheme
     val filtering = p.source != "全部" || p.topic != "全部" || p.format != "全部"
     val active = listOf(p.source,p.format,p.topic).filterNot { it == "全部" }.joinToString(" · ")
     Box(Modifier.fillMaxSize()) {
-        PullToRefreshBox(isRefreshing = vm.busy && !saved && !vm.chat,
+        PullToRefreshBox(isRefreshing = vm.busy && !vm.appending && !saved && !vm.chat,
             onRefresh = { if (!saved && !searching) vm.refresh() }, modifier = Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), state = scroll,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 82.dp),
@@ -148,7 +169,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 item(key = "@head") {
                     Column {
                         if (!saved) {
-                            Hero(s, talk)
+                            Hero(s) { vm.beginChat(search = true, draft = keyword) }
                             Spacer(Modifier.height(12.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (s.auto) "自动学习" else "自己掌舵", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -165,7 +186,13 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                     Text(" 筛选")
                                 }
                             }
-                            if (filtering || p.query.isNotBlank()) {
+                            if (p.previous != null) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("仅本次放宽 · ${p.query}", Modifier.weight(1f),
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                                    TextButton(onClick = vm::restoreList) { Text("回到原列表") }
+                                }
+                            } else if (filtering || p.query.isNotBlank()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(listOf(p.query, active).filter(String::isNotBlank).joinToString(" · "),
                                         modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
@@ -186,8 +213,15 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                             }
                         }
                         if (searching) OutlinedTextField(keyword, { search(it) }, Modifier.fillMaxWidth(),
-                            placeholder = { Text("搜索标题、来源或理由") }, singleLine = true,
+                            label = { Text(if (saved) "只搜收藏" else "只搜当前列表") },
+                            placeholder = { Text("标题、来源或理由") }, singleLine = true,
                             trailingIcon = { IconButton(onClick = { search(null) }) { Icon(Icons.Outlined.Close,"关闭搜索") } })
+                        if (!saved && searching && keyword.isNotBlank()) {
+                            TextButton(onClick = { vm.extendSearch(keyword.trim()) }, enabled = !vm.busy) {
+                                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                                Text(if (s.real) "  去找作品 · 确认后联网" else "  在全部演示作品中找")
+                            }
+                        }
                     }
                 }
                 items(list, key = { it.id }) { w ->
@@ -201,7 +235,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                         when {
                             vm.busy && !saved -> TextButton(onClick = vm::cancel) { Text("正在寻找作品…  取消") }
                             saved && list.isEmpty() -> Text(if (keyword.isBlank()) "在发现页点书签，就能把作品留在这里" else "没有匹配的收藏")
-                            searching && list.isEmpty() -> Text("没有匹配的内容")
+                            searching && list.isEmpty() -> Text("当前列表没有匹配的作品")
                             saved || searching -> Text("共 ${list.size} 条", color = color.onSurfaceVariant, fontSize = 13.sp)
                             list.isEmpty() -> {
                                 Text(if (!s.real || filtering) "没有符合条件的作品" else "准备好出发了吗？")
@@ -214,7 +248,13 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                     Text(if (s.real) "重新寻找" else "配置百炼，发现更多作品")
                                 }
                             }
-                            else -> TextButton(onClick = { vm.loadMore(false) }) { Text(if (s.real) "再找一批" else "继续看选集") }
+                            else -> TextButton(onClick = { vm.loadMore(false) }) {
+                                Text(when {
+                                    !s.real -> "继续看选集"
+                                    Browse.cached(p) != null -> "继续看本地作品"
+                                    else -> "再找一批 · 用 1 次"
+                                })
+                            }
                         }
                         if (!saved) Text("卡片使用主题配图，内容以原站为准", fontSize = 11.sp, color = color.onSurfaceVariant)
                     }
@@ -292,7 +332,11 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
             Text("今日推荐", color = ink, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, fontSize = 29.sp,
                 letterSpacing = 1.2.sp, modifier = Modifier.padding(vertical = 5.dp))
-            Text(if (s.gull) "沿着海风，\n去找新的方向。" else "世界自有它的节奏，\n你也有你的。", fontSize = 13.sp, lineHeight = 19.sp, color = ink)
+            Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                .padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp), tint = Color.White)
+                Text("  找作品", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
