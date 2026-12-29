@@ -111,9 +111,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             fun current() = generation == ticket && state.slot == s.slot && related != null
             try {
                 val list = withContext(Dispatchers.Default) {
-                    if (s.real) Related.search(Bailian, secret, seed, source, scope) {
-                        if (!budget.reserve(s.limit)) throw IllegalStateException("次数已用完")
-                    } else Related.select(seed, source, scope, Demo.items, demo = true)
+                    if (s.real) Related.search(Bailian, secret, seed, source, scope, charge(s.limit))
+                    else Related.select(seed, source, scope, Demo.items, demo = true)
                 }
                 if (!current()) return@launch
                 if (list.isEmpty()) {
@@ -251,6 +250,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun charge(limit: Int) = budget.charge(limit) { viewModelScope.launch { refreshUsage() } }
+
     fun refreshUsage() {
         val revision = ++usageRefresh
         viewModelScope.launch(Dispatchers.IO) {
@@ -262,16 +263,15 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun onFirstDisplay(restoring: Boolean) {
         if (started || !ready) return
         started = true
-        val p = state.profile
-        if (restoring || interacted || related != null || imports.ui != null || state.tab != 0 || !state.real || !state.automatic || !hasKey || p.previous != null ||
-            p.lastAuto == LocalDate.now().toString() || p.home.index > 0 || p.home.offset > 0 ||
-            p.homeSearch != null || p.home.opened.isNotBlank() || p.query.isNotBlank()) return
-        update(p.copy(lastAuto = LocalDate.now().toString()))
+        val today = LocalDate.now().toString()
+        if (restoring || interacted || related != null || imports.ui != null ||
+            !AutomaticRequests.dailyAllowed(state, today, hasKey)) return
+        update(state.profile.copy(lastAuto = today))
         request("", true, daily = true)
     }
 
     fun change(next: IslandState) {
-        if (!ready || next == state) return
+        if (!ready || configuring || next == state) return
         state = next
         writer.offer(next)
     }
@@ -312,18 +312,26 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         if (clear) {
             key = ""
             hasKey = false
-            change(state.copy(real = false, automatic = false, tab = 0).seeded())
         }
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    if (keep && newKey.isNotBlank()) vault.save(newKey) else vault.clear()
+                val outcome = AccessSettings.apply(state, limit, live && newKey.isNotBlank(), automatic, clear,
+                    writer::flush, { state = it }) {
+                    withContext(Dispatchers.IO) {
+                        if (keep && newKey.isNotBlank()) vault.save(newKey) else vault.clear()
+                    }
+                    key = newKey
+                    hasKey = newKey.isNotBlank()
+                    remembered = keep && hasKey
                 }
-                key = newKey
-                hasKey = newKey.isNotBlank()
-                remembered = keep && hasKey
-                change(state.copy(real = live && hasKey, limit = limit.coerceIn(1, 999),
-                    automatic = automatic && hasKey, tab = 0).seeded())
+                if (outcome != AccessSettings.Outcome.SAVED) {
+                    notifyUser(when (outcome) {
+                        AccessSettings.Outcome.UNCHANGED -> "设置未保存，原设置仍有效。请检查本机空间后重试"
+                        AccessSettings.Outcome.CREDENTIAL_CLEARED -> "Key 已清除，其他设置未保存，请检查本机空间"
+                        else -> "未能启用百炼，已暂停自动推荐，请检查本机空间"
+                    })
+                    return@launch
+                }
                 access = false
                 notifyUser(when {
                     clear -> "已清除 Key，回到本地演示"
@@ -332,7 +340,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 })
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                notifyUser(if (clear) "已停用 Key，本机存储清除失败，请重试" else "设置未保存，请检查本机凭证存储")
+                notifyUser(if (clear) "已停用 Key，本机存储清除失败，请重试" else "已暂停自动推荐，凭证未保存，请重试")
             }
             finally { configuring = false }
         }
@@ -429,7 +437,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 update(p.copy(autoClaimed = true))
             }
         }
-        request(p.query, true, append = true)
+        request(p.query, true, append = true, prefetch = automatic && s.real)
     }
 
     fun refresh() {
@@ -446,7 +454,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun request(text: String, search: Boolean, append: Boolean = false, daily: Boolean = false,
-                        fromChat: Boolean = false, ignoreOnce: Boolean = false) {
+                        fromChat: Boolean = false, ignoreOnce: Boolean = false, prefetch: Boolean = false) {
         if (busy || !ready || configuring) return
         val s = state
         val p = if (search && fromChat) s.profile.searchScope(ignoreOnce) else s.profile
@@ -456,7 +464,6 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val history = if (fromChat) Dialogue.history(p, text, search) else emptyList()
         val effective = if (search) Dialogue.refined(text, history) else text
         val token = key
-        val query = if (append && text.isNotBlank()) "$text。请补充其他作品，避开刚才列出的内容。" else text
         val match = DemoMatch(text)
         val topic = match.positiveTopic
         if (fromChat) update(Dialogue.begin(s.profile, text))
@@ -471,10 +478,12 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 if (success && topic != null) next = next.note(s.auto, Signal(topic, "对话", 1))
                 update(next)
             }
-            val charge: () -> Unit = {
-                if (!budget.reserve(s.limit)) throw IllegalStateException("今天的 AI 次数已用完")
-            }
+            val charge = charge(s.limit)
             try {
+                if ((daily || prefetch) && !AutomaticRequests.committed(s, writer::flush) {
+                        current() && state.tab == 0 && state.automatic && hasKey && !chat && !access &&
+                            imports.ui == null && related == null && (!daily || !interacted)
+                    }) return@launch
                 if (!search) {
                     val msg = if (!s.real) {
                         delay(220)
@@ -487,9 +496,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val candidates = if (s.real) withContext(Dispatchers.IO) {
-                    val exclude = if (append) p.feed.takeLast(6).joinToString("、") { it.title.take(20) } else ""
-                    val q = if (exclude.isEmpty()) query else "$query 已有作品：$exclude"
-                    Bailian.candidates(token, q, p.preference(s.auto), p.source, history, charge)
+                    val continuing = if (append) p.feed.takeLast(Browse.BATCH).map { it.title } else null
+                    Bailian.candidates(token, text, p.preference(s.auto), p.source, history, continuing, charge)
                 } else { delay(180); Demo.items }
                 if (!current()) return@launch
                 val now = if (fromChat) state.profile.searchScope(ignoreOnce) else state.profile

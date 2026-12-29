@@ -66,7 +66,7 @@ internal object Related {
     }
 
     suspend fun search(client: BailianClient, token: String, seed: InterestSeed, source: String,
-                       p: Profile, charge: () -> Unit): List<Work> {
+                       p: Profile, charge: RequestCharge): List<Work> {
         val text = query(seed)
         require(text.isNotBlank() && (source == "全部" || source in platforms && source == seed.source))
         val candidates = client.search(token, text, "", source, emptyList(), charge)

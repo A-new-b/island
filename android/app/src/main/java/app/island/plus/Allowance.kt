@@ -27,30 +27,43 @@ class Allowance internal constructor(
             preferences.edit().putInt(day.toString(), count).commit()
     }
 
-    private var refundableDay: LocalDate? = null
-
     fun used(): Int = synchronized(lock) { count(today()) }
 
     /** Call just before dispatch. A failed disk write must stop the outgoing request. */
-    fun reserve(limit: Int): Boolean = synchronized(lock) {
-        if (limit <= 0) return@synchronized false
-        val day = today()
+    fun reserve(limit: Int): Boolean = synchronized(lock) { debit(today(), limit) }
+
+    private fun debit(day: LocalDate, limit: Int): Boolean {
+        if (limit <= 0) return false
         val current = count(day)
-        if (current >= limit) return@synchronized false
+        if (current >= limit) return false
         persist(day, current + 1)
-        refundableDay = day
-        true
+        return true
     }
 
-    /**
-     * Only for the latest successful reservation, before any bytes have been sent.
-     * Serialize this short pre-dispatch window across both profiles. Never refund a timeout.
-     */
-    fun refund(): Unit = synchronized(lock) {
-        val day = refundableDay ?: return@synchronized
-        refundableDay = null
-        val current = count(day)
-        if (current > 0) persist(day, current - 1)
+    internal fun charge(limit: Int, changed: () -> Unit = {}): RequestCharge = object : RequestCharge {
+        private var attempted = false
+        private var booked: LocalDate? = null
+
+        override fun reserve() {
+            synchronized(lock) {
+                check(!attempted) { "请勿重复请求" }
+                attempted = true
+                val day = today()
+                check(debit(day, limit)) { "今天的 AI 次数已用完" }
+                booked = day
+            }
+            changed()
+        }
+
+        override fun abandonUnsent() {
+            synchronized(lock) {
+                val day = booked ?: return
+                val current = count(day)
+                if (current > 0) persist(day, current - 1)
+                booked = null
+            }
+            changed()
+        }
     }
 
     private fun count(day: LocalDate): Int = try {

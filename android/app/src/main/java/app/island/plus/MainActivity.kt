@@ -270,7 +270,7 @@ private fun AccessDialog(vm: IslandViewModel) {
     val s = vm.state
     var secret by remember { mutableStateOf("") }
     var keep by remember { mutableStateOf(vm.remembered) }
-    var automatic by remember { mutableStateOf(s.automatic) }
+    var automatic by remember { mutableStateOf(s.automatic && vm.hasKey) }
     var limit by remember { mutableStateOf(s.limit.toString()) }
     var clear by remember { mutableStateOf(false) }
     val n = limit.toIntOrNull()
@@ -283,23 +283,25 @@ private fun AccessDialog(vm: IslandViewModel) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("阿里云百炼 · 北京地域 · Qwen Flash", fontWeight = FontWeight.SemiBold)
                 Text("找作品会发送本次要求、偏好摘要和相关对话。闲聊只发送必要上下文。模型和联网搜索均可能计费。演示模式不调用模型。", fontSize = 13.sp, lineHeight = 19.sp)
-                OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(),
+                OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), enabled = !busy,
                     label = { Text(if (vm.hasKey) "Key 已配置，留空沿用" else "百炼 API Key") },
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(keep, { keep = it })
+                    Checkbox(keep, { keep = it }, enabled = !busy)
                     Text("在本机加密记住 Key")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(automatic, { automatic = it })
-                    Text("首次打开和上滑时自动推荐", Modifier.padding(start = 10.dp))
+                    Switch(automatic, { automatic = it }, enabled = !busy)
+                    Text("每天首开和上滑时自动推荐", Modifier.padding(start = 10.dp))
                 }
+                if (automatic) Text("两档每天合计最多自动首开 1 次。向后刷到尾部时先接缓存，必要时最多预取一批。自动请求也计次。",
+                    style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(limit, { if (it.length <= 3 && it.all(Char::isDigit)) limit = it },
-                    Modifier.fillMaxWidth(), label = { Text("每日 AI 请求上限") }, isError = !valid,
+                    Modifier.fillMaxWidth(), label = { Text("每日 AI 请求上限") }, isError = !valid, enabled = !busy,
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 Text("今天已用 ${vm.used} 次。两份档案共用，次数上限不等于金额上限。", style = MaterialTheme.typography.bodySmall)
-                if (vm.hasKey || vm.remembered || s.real) TextButton(onClick = { clear = true }) { Text("清除 Key") }
+                if (vm.hasKey || vm.remembered || s.real) TextButton(onClick = { clear = true }, enabled = !busy) { Text("清除 Key") }
             }
         }, confirmButton = {
             TextButton(enabled = valid && !busy && (vm.hasKey || secret.isNotBlank()),

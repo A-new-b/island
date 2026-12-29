@@ -33,7 +33,7 @@ class AllowanceTest {
         val recreated = Allowance(ledger) { day }
         assertEquals(30, recreated.used())
         assertFalse(recreated.reserve(30))
-        recreated.refund() // There is no pending request after a restart.
+        recreated.charge(30).abandonUnsent() // No reservation after a restart.
         assertEquals(30, allowance.used())
     }
 
@@ -50,11 +50,12 @@ class AllowanceTest {
 
     @Test
     fun duplicateCancellationCannotRefundAnotherDispatch() {
-        allowance.refund()
+        val pending = allowance.charge(2)
+        pending.abandonUnsent()
         assertTrue(allowance.reserve(2)) // Sent, even if a timeout follows.
-        assertTrue(allowance.reserve(2)) // Cancelled before dispatch.
-        allowance.refund()
-        allowance.refund()
+        pending.reserve()
+        pending.abandonUnsent()
+        pending.abandonUnsent()
         assertEquals(1, allowance.used())
         assertTrue(allowance.reserve(2))
         assertFalse(allowance.reserve(2))
@@ -75,13 +76,33 @@ class AllowanceTest {
     @Test
     fun cancellationAfterMidnightOnlyAffectsItsOriginalDay() {
         val original = day
-        assertTrue(allowance.reserve(30))
+        val pending = allowance.charge(30)
+        pending.reserve()
         day = day.plusDays(1)
         val other = Allowance(ledger) { day }
         assertTrue(other.reserve(30))
-        allowance.refund()
+        pending.abandonUnsent()
         assertEquals(1, allowance.used())
         assertEquals(0, ledger.read(original))
+    }
+
+    @Test
+    fun concurrentReservationsCannotReleaseSomeoneElsesSlot() {
+        val first = allowance.charge(3)
+        val second = allowance.charge(3)
+        first.reserve()
+        second.reserve()
+        assertTrue(allowance.reserve(3))
+        val refused = allowance.charge(3)
+        assertTrue(runCatching { refused.reserve() }.isFailure)
+        refused.abandonUnsent()
+        assertEquals(3, allowance.used())
+        second.abandonUnsent()
+        assertEquals(2, allowance.used())
+        first.abandonUnsent()
+        second.abandonUnsent()
+        assertEquals(1, allowance.used())
+        assertTrue(runCatching { first.reserve() }.isFailure)
     }
 
     @Test

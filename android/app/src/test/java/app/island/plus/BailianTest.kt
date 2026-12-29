@@ -45,7 +45,7 @@ class BailianTest {
         return MockResponse().setBody(JSONObject().put("output", output).toString())
     }
 
-    private suspend fun search(source: String = "全部", onDispatch: () -> Unit = {}) =
+    private suspend fun search(source: String = "全部", onDispatch: RequestCharge = RequestCharge {}) =
         client.search(KEY, "夜间街拍", "不看导购", source, emptyList(), onDispatch)
 
     private suspend fun failure(block: suspend () -> Any): String {
@@ -57,6 +57,59 @@ class BailianTest {
             assertFalse(e.message.orEmpty().contains("RAW_PROVIDER_ERROR"))
             return e.message.orEmpty()
         }
+    }
+
+    @Test fun awaitCancellationDuringLedgerWriteRestoresOnlyTheUnsentCall() = runBlocking {
+        val began = java.util.concurrent.CountDownLatch(1)
+        val unblock = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(1)
+        var value = 2
+        val ledger = object : Allowance.Ledger {
+            override fun read(day: java.time.LocalDate): Int = value
+            override fun write(day: java.time.LocalDate, count: Int): Boolean {
+                if (count == 3) {
+                    began.countDown()
+                    check(unblock.await(5, TimeUnit.SECONDS))
+                }
+                value = count
+                if (count == 2) finished.countDown()
+                return true
+            }
+        }
+        val budget = Allowance(ledger) { java.time.LocalDate.of(2026, 12, 30) }
+        val task = async(start = CoroutineStart.UNDISPATCHED) {
+            client.chat(KEY, "取消前还没有发出", "", emptyList(), false, budget.charge(30))
+        }
+        try {
+            assertTrue(began.await(4, TimeUnit.SECONDS))
+            task.cancel()
+        } finally { unblock.countDown() }
+        task.cancelAndJoin()
+        assertTrue(finished.await(4, TimeUnit.SECONDS))
+        assertEquals(0, server.requestCount)
+        assertEquals(2, budget.used())
+    }
+
+    @Test fun continuationHasItsOwnFieldEvenWhenAll600CharactersAreUsed() = runBlocking {
+        val query = "摄影".repeat(298) + "不看导购"
+        assertEquals(600, query.length)
+        repeat(2) { server.enqueue(answer(ROW, hit(1))) }
+        client.candidates(KEY, query, "", "全部", emptyList())
+        client.candidates(KEY, query, "", "全部", emptyList(), continuing =
+            listOf("最旧", "测试素材一", "街头摄影", "胶片", "山谷", "钟楼", "上次作品 https://example.org/a?t=HIDE"))
+        fun payload(): JSONObject {
+            val body = JSONObject(server.takeRequest().body.readUtf8())
+            return JSONObject(body.getJSONObject("input").getJSONArray("messages").getJSONObject(1).getString("content"))
+        }
+        val first = payload()
+        val next = payload()
+        assertFalse(first.has("本次续看"))
+        assertEquals(query, next.getString("本次需求"))
+        assertTrue(next.getString("本次续看").contains("其他作品"))
+        val previous = next.getJSONArray("已有作品")
+        assertEquals(6, previous.length())
+        assertEquals("上次作品", previous.getString(5))
+        assertFalse(next.toString().contains("HIDE") || next.toString().contains("最旧"))
     }
 
     @Test fun oldCredentialLikeTextIsRedactedBeforeWritingTheRequest() = runBlocking {
