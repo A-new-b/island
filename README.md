@@ -26,4 +26,6 @@
 
 [Android 首版开发计划与验收标准 →](project-memory/phases/android-mvp/stage-01-preparation.md)
 
-**正在开发**
+**Android 试用版 0.1.3**　[构建和试用](android/README.md) · [Stage 2 验证记录](project-memory/phases/android-mvp/current-handoff.md)
+
+可从免 Key 演示开始，试用单列推荐、两套档案、两个 AI 伙伴和外出回岛。Redmi 真机往返和百炼真实检索仍待验收。

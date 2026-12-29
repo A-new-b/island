@@ -2,7 +2,7 @@
 
 [开发计划](stage-01-preparation.md)　·　[技术复核](technical-review.md)　·　[原型基线](baseline-d7e4cd7.md)
 
-**当前所有产品验收项均未执行。** 本文记录用例与通过条件。原型上复现的问题见基线与复核，不能替代 Android 验收。
+**Stage 2 已有试用构建。** 自动化和模拟器结果见[当前交接](current-handoff.md)。本表中的真机、真实检索和用户盲测仍待执行。
 
 ## 1. 用户能找到想看的东西吗
 
