@@ -25,7 +25,11 @@ internal class ImportController(
         copy(batches = it.learning.interests, paused = it.learning.paused, live = it.real)
     }
 
-    fun start(shared: String? = null) {
+    /** A completed import can accept the next share. Never overwrite a draft, including one on another tab. */
+    fun start(shared: String? = null): Boolean {
+        val active = ui
+        if (shared != null && active != null && (active.busy || active.previewing ||
+                active.text.isNotEmpty() || active.username.isNotEmpty())) return false
         stop()
         val excess = shared != null && shared.length > 32768
         ui = InterestUi(text = if (excess) "" else shared.orEmpty(),
@@ -35,6 +39,7 @@ internal class ImportController(
                 else -> ""
             }).sync()
         if (!shared.isNullOrBlank() && !excess) load(false)
+        return true
     }
 
     fun stop() {

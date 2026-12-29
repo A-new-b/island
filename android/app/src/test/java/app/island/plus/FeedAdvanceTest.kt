@@ -2,6 +2,7 @@ package app.island.plus
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,7 +18,7 @@ class FeedAdvanceTest {
         forward: Boolean = true
     ): Boolean {
         policy.begin(from)
-        return policy.finish(to, forward)
+        return policy.finish(to, forward) != null
     }
 
     @Test fun twoCardsAllowOneForwardContinuationAndNoAutomaticRetry() {
@@ -26,13 +27,13 @@ class FeedAdvanceTest {
         val reverse = bottom.copy(offset = 5)
         assertTrue(reverse.lastWorkIndex >= reverse.count - 1)
         repeat(3) {
-            if (policy.finish(bottom, true)) requests++  // restoration, programmatic scroll, return
+            if (policy.finish(bottom, true) != null) requests++  // restoration, programmatic scroll, return
             if (drag(bottom, reverse, false)) requests++
         }
         assertEquals(0, requests)
         if (drag()) requests++
         repeat(5) {
-            if (policy.finish(bottom, true)) requests++
+            if (policy.finish(bottom, true) != null) requests++
             if (drag(bottom, top, false)) requests++
             if (drag()) requests++
         }
@@ -42,10 +43,10 @@ class FeedAdvanceTest {
     @Test fun disabledOrCancelledDragCannotAuthorizeALaterScroll() {
         assertFalse(drag(null, bottom))
         assertFalse(drag(top, null))
-        assertFalse(policy.finish(bottom, true))
+        assertNull(policy.finish(bottom, true))
         policy.begin(top)
         policy.cancel()
-        assertFalse(policy.finish(bottom, true))
+        assertNull(policy.finish(bottom, true))
         assertTrue(drag())
         policy.cancel()
         assertFalse(drag())
@@ -76,7 +77,7 @@ class FeedAdvanceTest {
         val first = top.copy(count = 300)
         val middle = first.copy(firstIndex = 297, lastWorkIndex = 298)
         assertFalse(drag(first, middle))
-        assertFalse(policy.finish(middle.copy(lastWorkIndex = 299), true))
+        assertNull(policy.finish(middle.copy(lastWorkIndex = 299), true))
         assertTrue(drag(middle, middle.copy(offset = 4, lastWorkIndex = 299)))
     }
 
@@ -90,10 +91,45 @@ class FeedAdvanceTest {
         assertFalse(drag(top, bottom.copy(count = 3)))
         assertTrue(drag())
         for (next in changed) {
-            assertFalse(policy.finish(bottom.copy(tail = next), true))
+            assertNull(policy.finish(bottom.copy(tail = next), true))
             assertTrue(drag(top.copy(tail = next), bottom.copy(tail = next)))
             assertFalse(drag()) // A -> B -> A does not discard the previous claim.
         }
+    }
+
+    @Test fun dragClampedAtTheLastCardCanOnlyUseLocalResults() {
+        // Captured on AOSP 35. A 558 px forward drag stops with both flags cleared.
+        val initial = FeedAdvance.Sample(tail, 6, 5, 13, 6)
+        val end = initial.copy(offset = 571)
+        policy.begin(initial)
+        assertEquals(FeedAdvance.Trigger.LOCAL_ONLY, policy.finish(end, false, false, false))
+        assertNull(policy.finish(end, false, false, false))
+        // If nothing was cached, a later genuine forward drag may still claim this batch once.
+        assertTrue(drag(initial, end))
+        assertFalse(drag(initial, end))
+        policy.begin(initial)
+        assertNull(policy.finish(end, false, false, false))
+    }
+
+    @Test fun localFallbackNeedsForwardDistanceAndThePhysicalEnd() {
+        policy.begin(top)
+        assertNull(policy.finish(bottom, false, false, true))
+        policy.begin(bottom)
+        assertNull(policy.finish(bottom, false, false, false))
+        policy.begin(bottom)
+        assertNull(policy.finish(bottom.copy(offset = 1), false, false, false))
+        policy.begin(top)
+        assertNull(policy.finish(bottom, false, true, false))
+        policy.begin(top)
+        assertNull(policy.finish(bottom, true, true, false))
+        val initial = top.copy(count = 6)
+        policy.begin(initial)
+        assertNull(policy.finish(initial.copy(firstIndex = 3, lastWorkIndex = 5), false, false, false))
+        policy.begin(top)
+        assertNull(policy.finish(bottom.copy(tail = tail.copy(batch = 2)), false, false, false))
+        policy.begin(top)
+        policy.cancel()
+        assertNull(policy.finish(bottom, false, false, false))
     }
 
     @Test fun emptyOrInconsistentLayoutCannotSpendAnOpportunity() {

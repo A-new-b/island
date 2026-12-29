@@ -37,14 +37,14 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             notifyUser("分享内容为空或太长，请分次粘贴作品链接")
             return
         }
-        if (shared != null && (imports.ui != null || related != null || chat || access || busy || configuring)) {
+        val occupied = shared != null && (related != null || chat || access || busy || configuring)
+        if (occupied || !imports.start(shared)) {
             notifyUser("保留当前操作。请完成后重新分享，或复制链接到「导入兴趣」。")
             return
         }
         cancel()
         chat = false
         access = false
-        imports.start(shared)
     }
 
     private fun fromInterest(seed: InterestSeed) = beginRelated(seed, fromImports = true)
@@ -449,7 +449,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun loadMore(automatic: Boolean) {
+    fun loadMore(trigger: FeedAdvance.Trigger) {
+        val automatic = trigger != FeedAdvance.Trigger.MANUAL
         val s = state
         val p = s.profile
         if (related != null || imports.ui != null || s.tab != 0 || busy || !Browse.mayExtend(p) || pending != null || chat || access || p.homeSearch != null) return
@@ -463,6 +464,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 notifyUser("已接上本地新作品 · 没用 AI 次数")
                 return
             }
+            // A gesture with no reliable terminal direction can never fall through to a paid request.
+            if (trigger == FeedAdvance.Trigger.LOCAL_ONLY) return
             if (automatic) {
                 if (p.autoClaimed || !s.automatic || !hasKey || used >= s.limit || configuring) return
                 update(p.copy(autoClaimed = true))

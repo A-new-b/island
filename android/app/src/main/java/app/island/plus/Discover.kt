@@ -155,7 +155,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                         settling = launch {
                             withFrameNanos { }
                             snapshotFlow { scroll.isScrollInProgress }.first { !it }
-                            if (policy.finish(sample(), scroll.lastScrolledForward)) vm.loadMore(true)
+                            policy.finish(sample(), scroll.lastScrolledForward, scroll.lastScrolledBackward,
+                                scroll.canScrollForward)?.let(vm::loadMore)
                         }
                     }
                     else -> Unit
@@ -278,7 +279,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                     Text(if (s.real) "重新寻找" else "配置百炼，发现更多作品")
                                 }
                             }
-                            else -> TextButton(onClick = { vm.loadMore(false) }) {
+                            else -> TextButton(onClick = { vm.loadMore(FeedAdvance.Trigger.MANUAL) }) {
                                 Text(when {
                                     !s.real -> "继续看选集"
                                     Browse.cached(p) != null -> "继续看本地作品"
