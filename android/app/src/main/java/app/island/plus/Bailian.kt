@@ -97,7 +97,9 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
         val data = JSONObject()
             .put("本次需求", query.trim().take(600).ifBlank { "根据兴趣寻找作品" })
             .put("来源", source)
-            .put("偏好摘要", preference.take(800))
+            // Existing limits on wishes, exclusions, memories and six scores, plus up to
+            // 24 confirmed terms (24 characters each). Do not silently drop the last terms.
+            .put("偏好摘要", preference.take(1600))
             .put("近期要求", recent(history, query))
         if (continuing != null) {
             val titles = continuing.takeLast(6).map { SeedText.clean(it, 30) }.filter { it.isNotBlank() }

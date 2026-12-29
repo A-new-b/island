@@ -20,7 +20,7 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument('--adb', default=r'E:\IslandTools\sdk\platform-tools\adb.exe')
     parser.add_argument('--run', action='store_true', help='perform the benchmark in the dedicated test package')
-    parser.add_argument('--mode', choices=('baseline', 'verify', 'feed', 'oversize'), default='feed')
+    parser.add_argument('--mode', choices=('baseline', 'verify', 'feed', 'oversize', 'comparison'), default='feed')
     parser.add_argument('--samples', type=int, choices=(1, 3, 5), default=3)
     return parser.parse_args()
 

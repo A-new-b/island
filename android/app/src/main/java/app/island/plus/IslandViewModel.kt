@@ -284,6 +284,15 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             change(state.copy(tab = i))
         }
     }
+    fun jumpWithinList(tab: Int, destination: Anchor) {
+        if (state.tab != tab || tab !in 0..1 || !ready || configuring) return
+        touched()
+        feedAdvance.cancel()
+        val p = state.profile
+        val anchor = destination.copy(opened = "")
+        update(if (tab == 1) p.copy(saved = anchor) else p.copy(home = anchor))
+        scrollToken++
+    }
     fun switch() {
         cancel()
         change(state.copy(auto = !state.auto).seeded())

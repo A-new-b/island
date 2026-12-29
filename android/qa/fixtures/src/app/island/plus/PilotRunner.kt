@@ -60,6 +60,21 @@ class PilotRunner : Instrumentation() {
                         check(dao.readable().single().body == null)
                         IslandDb.get(ctx).clearAllTables()
                     }
+                    "comparison" -> {
+                        check(vault.load() == null)
+                        IslandDb.get(ctx).clearAllTables()
+                        val topics = listOf("阅读", "编程", "生活", "手作", "摄影", "旅行")
+                        val works = data.take(6).mapIndexed { i, w ->
+                            w.copy(demo = false, title = "本地测试 ${i + 1} · ${topics[i]}",
+                                topic = topics[i], style = "体验", reason = "仅用于验证本机排序")
+                        }
+                        val seed = InterestSeed("import:one", "摄影素材", "文字", tags = listOf("摄影"))
+                        val p = Profile(feed = works, wish = "", interests = listOf(InterestBatch("one", 1L, listOf(seed))))
+                        check(InterestComparison.prepare(p).changed)
+                        val simulated = IslandState(real = true, auto = true, tab = 2).update(p)
+                        dao.put(LocalFormat.encode(simulated))
+                        check(LocalFormat.decode(dao.all()).profile == p)
+                    }
                     "feed" -> {
                         // The V4 upgrade check must run before the isolated fixture is reused.
                         val remembered = vault.load()

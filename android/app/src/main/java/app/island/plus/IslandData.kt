@@ -84,10 +84,11 @@ data class Profile(
         }
     }
 
-    fun rank(candidates: List<Work>, auto: Boolean, intent: String = query): List<Work> {
+    fun rank(candidates: List<Work>, auto: Boolean, intent: String = query,
+             includeInterestBonus: Boolean = true): List<Work> {
         val guard = DemoMatch(intent)
         val scores = if (auto) weights() else emptyMap()
-        val terms = if (auto && interests.isNotEmpty()) InterestRules.terms(interests) else emptyList()
+        val terms = if (auto && includeInterestBonus && interests.isNotEmpty()) InterestRules.terms(interests) else emptyList()
         val accepted = permitted(candidates, guard)
         val fresh = if (auto && interests.isNotEmpty()) OriginKeys.exclude(accepted, interests.flatMap { it.items }) else accepted
         return fresh.map { w ->

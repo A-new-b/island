@@ -136,6 +136,30 @@ class BailianTest {
         assertEquals(1, paid)
     }
 
+    @Test fun fullPreferencesKeepEveryConfirmedWordWithoutRawImports() = runBlocking {
+        val tags = (1..24).map { "手冲咖啡在不同水温下的风味比较与研磨方法" + it.toString().padStart(2, '0') }
+        val items = tags.chunked(6).mapIndexed { i, terms ->
+            InterestSeed("gh:private-owner/repo$i", "PRIVATE-IMPORT-$i", "GitHub",
+                url = "https://github.com/private-owner/repo$i?t=PRIVATE",
+                summary = "PRIVATE-NOTE", tags = terms)
+        }
+        val p = Profile(wish = "想".repeat(200), avoid = "避".repeat(158) + "导购",
+            less = setOf("少".repeat(100)), memories = listOf("记".repeat(160)), topic = "生活", format = "图文",
+            signals = (1..6).map { Signal("拍摄与咖啡话题的记录与复盘" + it, "收藏", 4) },
+            interests = listOf(InterestBatch("raw-batch", 1L, items)))
+        assertEquals(tags, InterestRules.terms(p.interests))
+        for (auto in listOf(false, true)) {
+            server.enqueue(answer("生活|实录|手冲咖啡 [ref_1]", hit(1)))
+            client.candidates(KEY, "手冲咖啡", p.preference(auto), "全部", emptyList())
+            val body = JSONObject(server.takeRequest().body.readUtf8())
+            val content = body.getJSONObject("input").getJSONArray("messages").getJSONObject(1).getString("content")
+            val preferences = JSONObject(content).getString("偏好摘要")
+            assertTrue(preferences.contains("导购"))
+            assertFalse("PRIVATE" in content || "private-owner" in content || "raw-batch" in content)
+            assertEquals(if (auto) tags else emptyList<String>(), tags.filter { it in preferences })
+        }
+    }
+
     @Test fun oneOffPlatformControlsTheSentSiteAndFiltersTheReturnedReferences() = runBlocking {
         val inputs = listOf(
             Triple("只找 GitHub 开源阅读器", "github.com", "https://github.com/example/open-reader"),

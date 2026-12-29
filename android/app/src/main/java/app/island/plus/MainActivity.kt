@@ -212,12 +212,29 @@ class MainActivity : ComponentActivity() {
             Surface {
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().height(66.dp)) {
                     val symbols = listOf(Icons.Outlined.Explore, Icons.Outlined.BookmarkBorder, Icons.Outlined.Tune)
+                    // A re-tap can be undone while the same list is open. No jump on ordinary tab switches.
+                    val anchor = if (s.tab == 1) p.saved else p.home
+                    val items = if (s.tab == 1) s.bookmarks else p.feed
+                    var back by remember(s.slot, s.tab, items, p.hidden, p.filters(), p.homeSearch, p.savedSearch) {
+                        mutableStateOf<Anchor?>(null)
+                    }
+                    val lower = anchor.index > 0 || anchor.offset > 0
+                    LaunchedEffect(lower) { if (lower) back = null }
                     listOf("发现","收藏","偏好").forEachIndexed { i, label ->
                         val active = s.tab == i
                         val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        Column(Modifier.weight(1f).fillMaxHeight().clickable { vm.tab(i) },
+                        val jump = active && i < 2 && items.isNotEmpty() && (lower || back != null)
+                        val action = if (!jump) null else if (lower) "回到顶部" else "回到刚才的位置"
+                        val icon = if (!jump) symbols[i] else if (lower) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward
+                        Column(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = action) {
+                            if (!jump) vm.tab(i) else {
+                                val destination = if (lower) Anchor() else back ?: return@clickable
+                                back = if (lower) anchor else null
+                                vm.jumpWithinList(i, destination)
+                            }
+                        },
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(symbols[i], null, Modifier.size(24.dp), tint = color)
+                            Icon(icon, action, Modifier.size(24.dp), tint = color)
                             Text(label, color = color, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
@@ -252,7 +269,7 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(8.dp))
                         val hint = remember(work.url) { SearchHint.from(work.url) }
                         if (hint != null) {
-                            Text("打不开时，可${hint.copyAction}，去 ${hint.where} 搜索。",
+                            Text("打不开时，可${hint.copyAction}，再到原平台搜索。",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                         val options = buildList {

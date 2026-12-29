@@ -133,7 +133,7 @@ fun Preferences(
             PreferencePanel.Rules -> EditPreferences(p, onProfile, close)
             PreferencePanel.Memory -> MemoryPanel(p, onProfile, close) { close(); onChat() }
             PreferencePanel.Feedback -> FeedbackPanel(p, onProfile, close)
-            PreferencePanel.Learning -> if (s.auto) LearningPanel(p, onProfile, close) else Unit
+            PreferencePanel.Learning -> if (s.auto) LearningPanel(p, s.real, onProfile, close) else Unit
             null -> Unit
         }
     }
@@ -336,7 +336,12 @@ private fun FeedbackPanel(p: Profile, save: (Profile) -> Unit, close: () -> Unit
 private fun Int.signedScore() = if (this > 0) "+$this" else toString()
 
 @Composable
-private fun LearningPanel(p: Profile, save: (Profile) -> Unit, close: () -> Unit) {
+private fun LearningPanel(p: Profile, live: Boolean, save: (Profile) -> Unit, close: () -> Unit) {
+    var comparing by remember { mutableStateOf(false) }
+    if (comparing && live && p.interests.isNotEmpty()) {
+        InterestComparisonDialog(p) { comparing = false }
+        return
+    }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     if (confirmClear) {
         val cancel = { confirmClear = false }
@@ -372,7 +377,10 @@ private fun LearningPanel(p: Profile, save: (Profile) -> Unit, close: () -> Unit
                         Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall
                     )
                 }
-                if (p.interests.isNotEmpty()) item {
+                if (live && p.interests.isNotEmpty()) item {
+                    OutlinedButton(onClick = { comparing = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("对比兴趣排序 · 免次数")
+                    }
                     Text("已确认的兴趣词 · ${InterestRules.terms(p.interests).joinToString("、")}。可在「导入兴趣」里整批撤销。",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 12.dp))
                 }
