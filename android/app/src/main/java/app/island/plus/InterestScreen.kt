@@ -275,19 +275,21 @@ private fun SeedCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagEditor(seed: InterestSeed, close: () -> Unit, apply: (List<String>) -> Unit) {
+internal fun TagEditor(seed: InterestSeed, close: () -> Unit, required: Boolean = false,
+                       apply: (List<String>) -> Unit) {
     var text by remember(seed.id) { mutableStateOf(seed.tags.joinToString("、")) }
     val terms = text.take(512).split('、', '，', ',', ';', '；', '\n').map(String::trim)
         .filter(String::isNotEmpty).distinctBy { it.lowercase() }
     val safe = InterestRules.selected(seed.copy(tags = terms))
     val error = when {
+        required && terms.isEmpty() -> "至少补充一个具体主题或用途。"
         text.length > 512 || terms.size > 6 -> "请精简内容，最多保留 6 个兴趣词。"
         terms.any { it.length > 24 } -> "每个兴趣词最多 24 字。"
         safe.size != terms.size -> "请使用简短的题材或用途，去掉账号、链接和特殊符号。"
         else -> null
     }
     AlertDialog(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("编辑兴趣词") },
+        title = { Text(if (required) "只改这次的主题" else "编辑兴趣词") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (seed.title.isNotBlank()) Text(seed.title, maxLines = 2, overflow = TextOverflow.Ellipsis)

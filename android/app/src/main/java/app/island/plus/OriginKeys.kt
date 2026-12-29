@@ -40,12 +40,16 @@ internal object OriginKeys {
         else -> store(id)
     }
 
+    fun projectFamily(id: String) = if (id.startsWith("gh:")) store(family(id) + "/@family") else ""
+
     fun exclude(candidates: List<Work>, seeds: List<InterestSeed>): List<Work> {
         if (seeds.isEmpty()) return candidates
         val ids = seeds.mapTo(hashSetOf()) { family(it.id) }
+        val projects = seeds.mapNotNullTo(hashSetOf()) { it.projectFamily.takeIf(String::isNotBlank) }
         val names = seeds.mapNotNullTo(hashSetOf()) { title(it.title) }
         return candidates.filterNot {
-            family(it.id) in ids || store(it.id) in ids || title(it.title) in names
+            family(it.id) in ids || store(it.id) in ids || title(it.title) in names ||
+                (projects.isNotEmpty() && projectFamily(it.id) in projects)
         }
     }
 }

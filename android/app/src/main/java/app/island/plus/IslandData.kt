@@ -3,8 +3,6 @@ package app.island.plus
 import android.content.Context
 import androidx.room.*
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 @Serializable
 data class Work(
@@ -151,6 +149,15 @@ data class Snapshot(@PrimaryKey val slot: String, val payload: String)
 interface Snapshots {
     @Query("SELECT * FROM snapshots") suspend fun all(): List<Snapshot>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(rows: List<Snapshot>)
+
+    @Query("DELETE FROM snapshots WHERE slot IN (:names)") suspend fun drop(names: List<String>)
+
+    @Transaction
+    suspend fun applyChanges(changed: List<Snapshot>, removed: List<String>) {
+        // Removing stale chunks and updating the manifest must be atomic.
+        removed.chunked(400).forEach { drop(it) }
+        if (changed.isNotEmpty()) put(changed)
+    }
 }
 
 @Database(entities = [Snapshot::class], version = 1, exportSchema = true)
@@ -162,19 +169,5 @@ abstract class IslandDb : RoomDatabase() {
             instance ?: Room.databaseBuilder(context.applicationContext, IslandDb::class.java, "island.db")
                 .build().also { instance = it }
         }
-    }
-}
-
-object LocalFormat {
-    private val json = Json { ignoreUnknownKeys = true }
-    fun encode(s: IslandState): List<Snapshot> =
-        listOf(Snapshot("shared", json.encodeToString(s.copy(profiles = emptyMap())))) +
-            s.profiles.map { Snapshot(it.key, json.encodeToString(it.value)) }
-
-    fun decode(rows: List<Snapshot>): IslandState {
-        val common = rows.find { it.slot == "shared" }?.let { json.decodeFromString<IslandState>(it.payload) } ?: IslandState()
-        return common.copy(profiles = rows.filterNot { it.slot == "shared" }
-            .associate { it.slot to json.decodeFromString<Profile>(it.payload) },
-            limit = common.limit.coerceIn(1, 999), tab = common.tab.coerceIn(0, 2)).seeded()
     }
 }

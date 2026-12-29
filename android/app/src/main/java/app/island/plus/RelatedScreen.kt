@@ -108,7 +108,13 @@ private fun RelatedScope(vm: IslandViewModel, ui: RelatedUi, seed: InterestSeed)
     val colors = MaterialTheme.colorScheme
     val cached = source == ui.source && ui.items.isNotEmpty()
     val summary = remember(seed) { Related.query(seed) }
+    val terms = remember(seed) { Related.focus(seed) }
+    var editing by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
+    if (editing) TagEditor(seed.copy(tags = terms), { editing = false }, required = true) {
+        editing = false
+        vm.editRelated(it)
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -123,8 +129,13 @@ private fun RelatedScope(vm: IslandViewModel, ui: RelatedUi, seed: InterestSeed)
                 Text(seed.source, color = colors.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 if (seed.title.isNotBlank()) Text(seed.title, style = MaterialTheme.typography.titleMedium,
                     maxLines = 4, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                Text(InterestRules.selected(seed).joinToString(" · "), color = colors.primary)
-                if (s.real) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(terms.joinToString(" · ").ifBlank { "请补充主题或用途" }, Modifier.weight(1f), color = colors.primary)
+                    if (ui.items.isEmpty()) TextButton(enabled = !vm.busy, onClick = { editing = true }) {
+                        Text(if (terms.isEmpty()) "补充" else "改主题")
+                    }
+                }
+                if (s.real && summary.isNotBlank()) {
                     TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
                         Text(if (expanded) "收起发送内容" else "查看将发给百炼的内容")
                     }
@@ -132,11 +143,11 @@ private fun RelatedScope(vm: IslandViewModel, ui: RelatedUi, seed: InterestSeed)
                 }
             }
         }
-        Text("这次去哪里找？", fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Text(if (ui.specific) "这次去哪里找？" else "跨平台查找同类作品", fontWeight = FontWeight.SemiBold)
+        if (ui.specific) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(source == "全部", { source = "全部" }, label = { Text("跨平台") }, enabled = !vm.busy)
-            if (ui.specific) FilterChip(source != "全部", { source = seed.source },
+            FilterChip(source != "全部", { source = seed.source },
                 label = { Text("只看${seed.source}") }, enabled = !vm.busy)
         }
         Text(when {
@@ -145,7 +156,7 @@ private fun RelatedScope(vm: IslandViewModel, ui: RelatedUi, seed: InterestSeed)
             else -> "只查本地演示选集，不消耗 AI 次数。结果会单独打开，原列表保持不变。"
         }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (ui.message.isNotBlank()) Text(ui.message, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = { if (vm.busy) vm.cancel() else vm.startRelated(source) },
+        Button(onClick = { if (vm.busy) vm.cancel() else vm.startRelated(source) }, enabled = summary.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
             if (vm.busy) {
                 CircularProgressIndicator(Modifier.size(19.dp), color = colors.onPrimary, strokeWidth = 2.dp)
@@ -156,6 +167,7 @@ private fun RelatedScope(vm: IslandViewModel, ui: RelatedUi, seed: InterestSeed)
             }
             Text(when {
                 vm.busy -> "正在查找 · 取消"
+                summary.isEmpty() -> "补充主题后再查找"
                 cached -> "查看原有结果"
                 s.real -> "开始查找 · 用 1 次"
                 else -> "在演示选集里找"

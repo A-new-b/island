@@ -58,6 +58,40 @@ class RelatedTest {
         for (no in listOf("Lens", "NEVER", "private-owner", "PRIVATE")) assertFalse(no, rows.toString().contains(no))
     }
 
+    @Test fun concreteCoffeeTopicDoesNotAccidentallyMeanAnyLifeStory() {
+        val seed = Related.seed(Demo.items[2])
+        val available = Related.select(seed, "全部", Profile(), Demo.items, true)
+        assertTrue(available.isNotEmpty())
+        assertTrue(available.all { it.title.contains("咖啡") })
+        val noPost = Related.select(seed, "全部", Profile(query = "手冲咖啡，不看图文"), Demo.items, true)
+        assertTrue(noPost.none { it.kind == "图文" })
+    }
+
+    @Test fun unrelatedCitedWorkAloneIsNotSimilar() {
+        val work = Demo.items[2].copy(demo = false)
+        assertTrue(Related.select(repo, "全部", Profile(), listOf(work), false).isEmpty())
+        assertTrue(Related.select(repo, "全部", Profile(), listOf(work.copy(reason = "一篇关于排版的经验")), false).isEmpty())
+        assertEquals(1, Related.select(repo, "全部", Profile(), listOf(work.copy(reason = "摄影后期的调色实验")), false).size)
+    }
+
+    @Test fun repositoryFamilySurvivesSanitizingTheDeepLink() {
+        val url = "https://github.com/publisher/project/releases/tag/1.2.3?token=PRIVATE"
+        val seed = InterestSeed(Sources.identity(url)!!, "阅读软件", "GitHub", url, tags = listOf("阅读"))
+        val stored = InterestRules.merge(emptyList(), listOf(seed), 1).single().items.single()
+        assertFalse(stored.toString().contains("PRIVATE"))
+        val family = listOf("https://github.com/publisher/project", "https://github.com/publisher/project/blob/main/README.md")
+        val candidates = family.map { Work(it, "电子书", "阅读", "介绍", "打开书籍", "lake") }
+        assertTrue(Related.select(stored, "全部", Profile(), candidates, false).isEmpty())
+        assertTrue(OriginKeys.exclude(candidates, listOf(stored)).isEmpty())
+    }
+
+    @Test fun genericOnlyAndRedactedReferencesMustNotDispatch() {
+        val item = Work("https://github.com/exampleproject/sdk", "exampleproject", "", "", "", "lake")
+        assertTrue(Related.query(Related.seed(item)).isEmpty())
+        assertTrue(Related.query(InterestSeed("local:x", "", "博客", tags = listOf("同类作品"))).isEmpty())
+        assertTrue(Related.query(InterestSeed("local:y", "", "B站", tags = listOf("街头摄影"))).contains("街头摄影"))
+    }
+
     @Test fun exactHiddenAndOtherDemoModesDoNotFillTheList() {
         val seed = Related.seed(Demo.items.first())
         val results = Related.select(seed, "全部", Profile(), Demo.items, demo = true)

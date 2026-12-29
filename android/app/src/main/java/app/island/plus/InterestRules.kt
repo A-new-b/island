@@ -74,7 +74,7 @@ object InterestRules {
         return false
     }
 
-    private fun cleanText(seed: InterestSeed, raw: String, limit: Int): String {
+    internal fun cleanText(seed: InterestSeed, raw: String, limit: Int): String {
         val line = normalized(SeedText.clean(raw, 1024))
         val head = line.substring(0, stop.find(line)?.range?.first ?: line.length)
         val cleaned = SeedText.clean(head, limit).trim(' ', '-', '|', '。', '，', '、')
@@ -137,6 +137,7 @@ object InterestRules {
             val title = cleanText(seed, seed.title, 96)
             accepted[id] = seed.copy(
                 id = id, title = title, source = seed.source.take(24),
+                projectFamily = OriginKeys.projectFamily(canonical ?: seed.id),
                 url = if (canonical == null) "" else OriginKeys.link(seed.url, id),
                 summary = if (title.isBlank()) "" else cleanText(seed, seed.summary, 120),
                 hints = emptyList(), tags = tags
@@ -165,13 +166,17 @@ object InterestRules {
         return relevance(w, terms)
     }
 
+    internal fun relatedText(text: String, term: String): Boolean {
+        val aliases = topics[term] ?: topics.values.firstOrNull { it.matches(term) }
+        return aliases?.containsMatchIn(text) == true || containsWord(text, term)
+    }
+
     internal fun relevance(w: Work, terms: List<String>): Int {
         var score = 0
         for (term in terms.take(MAX_TERMS)) {
             if (term.isBlank() || term.length > MAX_TAG_LENGTH) continue
             if (w.topic.equals(term, true)) return 8
-            val aliases = topics[term] ?: topics.values.firstOrNull { it.matches(term) }
-            fun matches(value: String) = aliases?.containsMatchIn(value) == true || containsWord(value, term)
+            fun matches(value: String) = relatedText(value, term)
             if (matches(w.title) || matches(w.topic)) score = 6
             else if (score == 0 && matches(w.style)) score = 3
         }

@@ -43,9 +43,26 @@ internal object Related {
         return candidate.copy(tags = valid.ifEmpty { listOf(fallback) })
     }
 
-    fun query(seed: InterestSeed): String = InterestRules.similarQuery(seed).let { summary ->
-        if (summary.isBlank() || seed.title.isBlank() && seed.tags.all { it in setOf("开源项目", "同类作品") }) ""
-        else "$summary。推荐理由说明用途或主题的具体关联，优先不同作者，避免重复仓库和转发。"
+    private val fallback = setOf("开源项目", "同类作品", "GitHub 项目")
+    private val broad = fallback + setOf("生活", "创作", "其他", "编程")
+
+    fun focus(seed: InterestSeed): List<String> {
+        val labels = InterestRules.selected(seed)
+        val topics = labels.filterNot { it in fallback }
+        if (topics.isEmpty()) {
+            val title = InterestRules.cleanText(seed, seed.title, 96)
+            if (title.isEmpty() || title in fallback) return emptyList()
+            return InterestRules.selected(seed.copy(tags = listOf(title)))
+        }
+        return topics.filterNot { it in broad }.ifEmpty { topics }
+    }
+
+    fun query(seed: InterestSeed): String {
+        val terms = focus(seed)
+        if (terms.isEmpty()) return ""
+        val summary = InterestRules.similarQuery(seed.copy(tags = terms))
+        if (summary.isBlank()) return ""
+        return "$summary。推荐理由说明用途或主题的具体关联，优先不同作者，避免重复仓库和转发。没有关联时略过。"
     }
 
     suspend fun search(client: BailianClient, token: String, seed: InterestSeed, source: String,
@@ -57,18 +74,18 @@ internal object Related {
     }
 
     fun select(seed: InterestSeed, source: String, p: Profile, candidates: List<Work>, demo: Boolean): List<Work> {
-        val terms = InterestRules.selected(seed)
+        val terms = focus(seed)
         if (terms.isEmpty()) return emptyList()
         val possible = candidates.filter { it.demo == demo && (source == "全部" || it.source == source) }
-        val available = p.permitted(possible, DemoMatch(""))
+        val available = p.permitted(possible)
         val distinct = OriginKeys.exclude(available, listOf(seed))
-        // On-device samples need local evidence. Online hits already have a cited, topic-specific reason.
+        // A source reference proves provenance, not relevance. Require a concrete topic or purpose.
         return distinct.mapNotNull { w ->
             val linked = terms.filter { term ->
                 InterestRules.relevance(w, listOf(term)) > 0 ||
-                    (term.length > 1 && w.reason.contains(term, ignoreCase = true))
+                    (term.length > 1 && InterestRules.relatedText(w.reason, term))
             }
-            if (demo && linked.isEmpty()) null else {
+            if (linked.isEmpty()) null else {
                 val score = linked.size * 20 + InterestRules.relevance(w, terms) -
                     (if (w.id in p.seen) 2 else 0) - (if (w.style in p.less) 16 else 0)
                 val lead = if (demo) "同样关注「${linked.first()}」。" else ""

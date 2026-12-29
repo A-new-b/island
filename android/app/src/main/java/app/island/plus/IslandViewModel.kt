@@ -75,6 +75,14 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         related = old.copy(choosing = choosing, message = "")
     }
 
+    fun editRelated(tags: List<String>) {
+        val form = related ?: return
+        val seed = form.seed ?: return
+        if (busy || !form.choosing || form.items.isNotEmpty()) return
+        val edited = seed.copy(tags = InterestRules.selected(seed.copy(tags = tags)))
+        related = form.copy(seed = edited, message = "")
+    }
+
     fun startRelated(source: String) {
         val form = related ?: return
         val seed = form.seed ?: return
@@ -86,6 +94,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         }
         val s = state
         val secret = key
+        val scope = if (form.fromImports || s.tab != 0) s.profile.copy(query = "") else s.profile
         if (Related.query(seed).isEmpty()) {
             related = form.copy(message = "没有可用的主题，换一条作品试试。")
             return
@@ -102,9 +111,9 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             fun current() = generation == ticket && state.slot == s.slot && related != null
             try {
                 val list = withContext(Dispatchers.Default) {
-                    if (s.real) Related.search(Bailian, secret, seed, source, s.profile) {
+                    if (s.real) Related.search(Bailian, secret, seed, source, scope) {
                         if (!budget.reserve(s.limit)) throw IllegalStateException("次数已用完")
-                    } else Related.select(seed, source, s.profile, Demo.items, demo = true)
+                    } else Related.select(seed, source, scope, Demo.items, demo = true)
                 }
                 if (!current()) return@launch
                 if (list.isEmpty()) {
@@ -203,43 +212,31 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     private val vault = KeyVault(app)
     private val budget = Allowance(app)
     private val db = IslandDb.get(app).snapshots()
-    private data class Write(val value: IslandState, val done: CompletableDeferred<Boolean>? = null)
-    private val writes = Channel<Write>(Channel.UNLIMITED)
+    private val writer = SnapshotWriter(viewModelScope, db::applyChanges) {
+        notifyUser("本次更改未保存，请检查设备空间")
+    }
     private var started = false
     private var interacted = false
     private var usageRefresh = 0
 
-    init {
-        viewModelScope.launch(Dispatchers.IO) {
-            var previous: List<Snapshot> = emptyList()
-            for ((value, done) in writes) {
-                try {
-                    val rows = LocalFormat.encode(value)
-                    val changed = rows.filterNot(previous::contains)
-                    if (changed.isNotEmpty()) db.put(changed)
-                    previous = rows
-                    done?.complete(true)
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) {
-                    done?.complete(false)
-                    notifyUser("本次更改未保存，请检查设备空间")
-                }
-            }
-        }
-        load()
-    }
+    init { load() }
 
     fun load() {
         if (ready) return
         storageError = false
         viewModelScope.launch {
             try {
-                val restored = withContext(Dispatchers.IO) { LocalFormat.decode(db.all()) }
+                val restored = withContext(Dispatchers.IO) {
+                    val rows = db.all()
+                    val decoded = LocalFormat.decode(rows)
+                    writer.existing(rows)
+                    decoded
+                }
                 key = withContext(Dispatchers.IO) { vault.load() }.orEmpty()
                 remembered = key.isNotBlank()
                 hasKey = remembered
                 state = restored
-                restored.profile.relatedReturn?.let { r ->
+                restored.profile.relatedReturn?.takeIf { imports.ui == null }?.let { r ->
                     if (r.fromImports) { imports.start(); imports.act(InterestAction.Tab(2)) }
                     related = Related.resume(r)
                 }
@@ -272,7 +269,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun change(next: IslandState) {
         if (!ready || next == state) return
         state = next
-        writes.trySend(Write(next))
+        writer.offer(next)
     }
     fun update(p: Profile) = change(state.update(p))
     fun touched() { interacted = true }
@@ -374,9 +371,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             related = origin.copy(anchor = destination)
             update(p.copy(relatedReturn = origin.checkpoint(destination)))
         } else update(if (s.tab == 0) p.copy(home = destination) else p.copy(saved = destination))
-        val done = CompletableDeferred<Boolean>()
-        writes.send(Write(state, done))
-        return done.await() && (if (origin != null) related?.items == origin.items else related == null)
+        return writer.flush(state) && (if (origin != null) related?.items == origin.items else related == null)
     }
 
     fun hide(w: Work, style: Boolean) {

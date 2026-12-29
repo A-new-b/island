@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 data class InterestSeed(
     val id: String, val title: String, val source: String,
     val url: String = "", val summary: String = "",
-    val hints: List<String> = emptyList(), val tags: List<String> = emptyList()
+    val hints: List<String> = emptyList(), val tags: List<String> = emptyList(),
+    val projectFamily: String = ""
 )
 
 @Serializable
