@@ -77,7 +77,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
         }.collect { vm.visibleCard = it }
     }
     DisposableEffect(Unit) { onDispose { vm.visibleCard = null } }
-    val readable = !saved && s.real && !vm.chat && !vm.access && vm.imports.ui == null
+    val readable = !saved && s.real && !vm.chat && !vm.access && vm.imports.ui == null && vm.related == null
     LaunchedEffect(scroll, keys, readable) {
         if (!readable) return@LaunchedEffect
         snapshotFlow {
@@ -111,7 +111,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 }
             }
     }
-    val eligible = !saved && !searching && !vm.chat && !vm.access && vm.imports.ui == null && !filter && !vm.busy &&
+    val eligible = !saved && !searching && !vm.chat && !vm.access && vm.imports.ui == null && vm.related == null && !filter && !vm.busy &&
         Browse.mayExtend(p) && vm.pending == null && (!s.real || p.reserve.isNotEmpty() || s.automatic && !p.autoClaimed)
     val tail = list.lastOrNull()?.takeIf { eligible }?.let {
         FeedAdvance.Tail(s.slot, p.batch, it.id, p.source, p.format, p.topic, p.query)
@@ -230,7 +230,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                     val isSaved = s.bookmarks.any { it.id == w.id }
                     WorkCard(w, isSaved, s.gull, { open(w,position()) }, { why = w },
                         { vm.change(vm.state.toggleBookmark(w));vm.notifyUser(if (isSaved) "已取消收藏" else "已收藏到两个档案共用的收藏夹") },
-                        { selected = w })
+                        { selected = w }, { vm.beginRelated(Related.seed(w), fromImports = false) })
                 }
                 item(key = "@end") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -263,7 +263,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 }
             }
         }
-        if (!s.quiet) CompanionButton(s.gull, vm.busy, talk)
+        if (!s.quiet) CompanionButton(s.gull, vm.busy, scroll, talk)
     }
     if (filter) {
         val topics = (listOf("全部","摄影","编程","生活","自然","手作","AI") + (if (s.real) p.feed else Demo.items)
@@ -343,7 +343,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
 }
 
-@Composable private fun WorkCard(w: Work, marked: Boolean, gull: Boolean, open: () -> Unit, reason: () -> Unit, save: () -> Unit, more: () -> Unit) {
+@Composable internal fun WorkCard(w: Work, marked: Boolean, gull: Boolean, open: () -> Unit, reason: () -> Unit,
+                                 save: () -> Unit, more: () -> Unit, similar: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(if (gull) 16.dp else 20.dp)
     val sourceColor = when (w.source) {
@@ -381,6 +382,9 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                     Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
                     Text(if(w.reason.isBlank()) "  作品信息" else "  推荐理由",fontSize=13.sp)
                 }
+                if (similar != null) TextButton(onClick = similar, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("找相似", fontSize = 13.sp, maxLines = 1)
+                }
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick=save) { Icon(if(marked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
                     if(marked) "取消收藏" else "收藏这条", tint=if(marked) colors.primary else colors.onSurfaceVariant) }
@@ -390,7 +394,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
 }
 
-@Composable private fun CompanionButton(gull: Boolean, busy: Boolean, onClick: () -> Unit) {
+@Composable private fun CompanionButton(gull: Boolean, busy: Boolean, scroll: LazyListState, onClick: () -> Unit) {
     val bob = remember { Animatable(0f) }
     LaunchedEffect(busy, gull) {
         bob.animateTo(if (busy) -9f else -4f, tween(240))
@@ -398,15 +402,42 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     var left by rememberSaveable { mutableFloatStateOf(1f) }
     var top by rememberSaveable { mutableFloatStateOf(.61f) }
+    var dragging by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)) {
         val dx = (constraints.maxWidth - with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.roundToPx() }).coerceAtLeast(1)
         val dy = (constraints.maxHeight - with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.roundToPx() }).coerceAtLeast(1)
+        val unit = androidx.compose.ui.platform.LocalDensity.current
+        val gap = with(unit) { 8.dp.roundToPx() }
+        val size = with(unit) { 52.dp.roundToPx() }
+        val actionRow = with(unit) { 60.dp.roundToPx() }
+        var safe by remember(dy) { mutableIntStateOf((top * dy).roundToInt()) }
+        LaunchedEffect(scroll, dy, dragging, top) {
+            if (dragging) return@LaunchedEffect
+            snapshotFlow {
+                if (scroll.isScrollInProgress) null else {
+                    val layout = scroll.layoutInfo
+                    layout.visibleItemsInfo.map { item ->
+                        val start = item.offset + layout.beforeContentPadding - gap
+                        val end = start + item.size
+                        val margin = if (item.key == "@head" || item.key == "@end") item.size else actionRow
+                        (end - margin - gap)..(end + gap)
+                    }
+                }
+            }.collect { rows ->
+                if (rows != null) safe = PartnerPlacement.top((dy * top).roundToInt(), dy, size, rows)
+            }
+        }
         Image(painterResource(if(gull) R.drawable.pet_gull else R.drawable.pet_cat),
             if(gull) "与远航海鸥聊天" else "与守塔猫聊天",
-            Modifier.offset { IntOffset((dx * left).roundToInt(), (dy * top).roundToInt()) }
+            Modifier.offset { IntOffset((dx * left).roundToInt(), if (dragging) (dy * top).roundToInt() else safe) }
                 .size(52.dp).graphicsLayer { translationY = bob.value }.shadow(5.dp,CircleShape)
                 .clip(CircleShape).background(Color.White).pointerInput(dx, dy) {
-                    detectDragGestures(onDragEnd = { left = if (left < .5f) 0f else 1f }) { change, distance ->
+                    detectDragGestures(onDragStart = { top = safe.toFloat() / dy; dragging = true },
+                        onDragCancel = { dragging = false }, onDragEnd = {
+                            safe = (top * dy).roundToInt()
+                            left = if (left < .5f) 0f else 1f
+                            dragging = false
+                        }) { change, distance ->
                         change.consume()
                         left = (left + distance.x / dx).coerceIn(0f, 1f)
                         top = (top + distance.y / dy).coerceIn(0f, 1f)

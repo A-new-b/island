@@ -37,7 +37,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             notifyUser("分享内容为空或太长，请分次粘贴作品链接")
             return
         }
-        if (shared != null && (imports.ui != null || chat || access || busy || configuring)) {
+        if (shared != null && (imports.ui != null || related != null || chat || access || busy || configuring)) {
             notifyUser("保留当前操作。请完成后重新分享，或复制链接到「导入兴趣」。")
             return
         }
@@ -47,11 +47,90 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         imports.start(shared)
     }
 
-    private fun fromInterest(seed: InterestSeed) {
-        val terms = InterestRules.selected(seed)
-        if (terms.isEmpty()) return
-        imports.stop()
-        beginChat(search = true, draft = terms.joinToString("、"))
+    private fun fromInterest(seed: InterestSeed) = beginRelated(seed, fromImports = true)
+
+    internal var related by mutableStateOf<RelatedUi?>(null)
+        private set
+
+    fun beginRelated(seed: InterestSeed, fromImports: Boolean) {
+        if (busy || configuring) {
+            notifyUser("请等当前查找完成，或先取消")
+            return
+        }
+        touched()
+        feedAdvance.cancel()
+        related = RelatedUi(seed, fromImports = fromImports)
+    }
+
+    fun closeRelated() {
+        cancel()
+        related = null
+        if (state.profile.relatedReturn != null) update(state.profile.copy(relatedReturn = null))
+    }
+
+    fun adjustRelated(choosing: Boolean) {
+        if (busy) return
+        val old = related ?: return
+        if (choosing && old.seed == null || !choosing && old.items.isEmpty()) return
+        related = old.copy(choosing = choosing, message = "")
+    }
+
+    fun startRelated(source: String) {
+        val form = related ?: return
+        val seed = form.seed ?: return
+        if (busy || !form.choosing || !ready || configuring) return
+        if (source != "全部" && (source != seed.source || !form.specific)) return
+        if (source == form.source && form.items.isNotEmpty()) {
+            adjustRelated(false)
+            return
+        }
+        val s = state
+        val secret = key
+        if (Related.query(seed).isEmpty()) {
+            related = form.copy(message = "没有可用的主题，换一条作品试试。")
+            return
+        }
+        if (s.real && (!hasKey || used >= s.limit)) {
+            refreshUsage()
+            related = form.copy(message = if (!hasKey) "请返回 AI 设置，先填写百炼 Key。" else "今天的 AI 次数已用完。")
+            return
+        }
+        val ticket = ++generation
+        busy = true
+        related = form.copy(message = "")
+        running = viewModelScope.launch {
+            fun current() = generation == ticket && state.slot == s.slot && related != null
+            try {
+                val list = withContext(Dispatchers.Default) {
+                    if (s.real) Related.search(Bailian, secret, seed, source, s.profile) {
+                        if (!budget.reserve(s.limit)) throw IllegalStateException("次数已用完")
+                    } else Related.select(seed, source, s.profile, Demo.items, demo = true)
+                }
+                if (!current()) return@launch
+                if (list.isEmpty()) {
+                    val place = if (s.real) "这次" else "演示选集里"
+                    related = form.copy(message = "${place}没找到不同的同类作品。可以换个范围，或返回原列表。")
+                } else {
+                    if (s.profile.relatedReturn != null) update(state.profile.copy(relatedReturn = null))
+                    related = form.copy(source = source, items = list, choosing = false, anchor = Anchor(), message = "")
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (current()) related = form.copy(message = when (e) {
+                    is IOException -> e.message.orEmpty().take(95).ifBlank { "网络暂不可用，请稍后重试。" }
+                    is IllegalStateException -> "暂时无法记录次数，请检查 AI 用量。"
+                    else -> "本次未完成，可以返回原列表。"
+                })
+            } finally {
+                if (current()) { busy = false; running = null }
+                if (s.real) refreshUsage()
+            }
+        }
+    }
+
+    fun relatedAnchor(anchor: Anchor) {
+        val current = related ?: return
+        if (!current.choosing) related = current.copy(anchor = anchor)
     }
     var visibleCard: Work? = null
     private var chatCard: Work? = null
@@ -160,6 +239,10 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 remembered = key.isNotBlank()
                 hasKey = remembered
                 state = restored
+                restored.profile.relatedReturn?.let { r ->
+                    if (r.fromImports) { imports.start(); imports.act(InterestAction.Tab(2)) }
+                    related = Related.resume(r)
+                }
                 refreshUsage()
                 ready = true
             } catch (e: CancellationException) { throw e }
@@ -179,7 +262,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         if (started || !ready) return
         started = true
         val p = state.profile
-        if (restoring || interacted || imports.ui != null || state.tab != 0 || !state.real || !state.automatic || !hasKey || p.previous != null ||
+        if (restoring || interacted || related != null || imports.ui != null || state.tab != 0 || !state.real || !state.automatic || !hasKey || p.previous != null ||
             p.lastAuto == LocalDate.now().toString() || p.home.index > 0 || p.home.offset > 0 ||
             p.homeSearch != null || p.home.opened.isNotBlank() || p.query.isNotBlank()) return
         update(p.copy(lastAuto = LocalDate.now().toString()))
@@ -285,10 +368,15 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val s = state
         val p = s.profile
         val destination = anchor.copy(opened = w.id)
-        update(if (s.tab == 0) p.copy(home = destination) else p.copy(saved = destination))
+        val origin = related
+        if (origin != null) {
+            if (origin.choosing || origin.items.none { it.id == w.id }) return false
+            related = origin.copy(anchor = destination)
+            update(p.copy(relatedReturn = origin.checkpoint(destination)))
+        } else update(if (s.tab == 0) p.copy(home = destination) else p.copy(saved = destination))
         val done = CompletableDeferred<Boolean>()
         writes.send(Write(state, done))
-        return done.await()
+        return done.await() && (if (origin != null) related?.items == origin.items else related == null)
     }
 
     fun hide(w: Work, style: Boolean) {
@@ -298,9 +386,19 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         notifyUser(if (style) "后续会减少这种讲法，当前作品保留" else "已隐藏，可在偏好里恢复")
     }
 
+    fun remember(text: String) {
+        if (PrivateText.suspect(text, key)) {
+            notifyUser("这段话可能含有 Key，请先删去")
+            return
+        }
+        val p = state.profile
+        update(p.copy(memories = (p.memories + text).distinct().takeLast(30)))
+        notifyUser("已记在当前档案")
+    }
+
     fun ask(text: String, search: Boolean, ignoreOnce: Boolean = false): Boolean {
         if (busy || !ready || configuring || text.isBlank()) return false
-        if ((key.isNotBlank() && text.contains(key)) || Regex("(?i)sk-[A-Za-z0-9_-]{12,}").containsMatchIn(text)) {
+        if (PrivateText.suspect(text, key)) {
             notifyUser("这段话可能含有 Key，请删去后重试")
             return false
         }
@@ -321,7 +419,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMore(automatic: Boolean) {
         val s = state
         val p = s.profile
-        if (s.tab != 0 || busy || !Browse.mayExtend(p) || pending != null || chat || access || p.homeSearch != null) return
+        if (related != null || imports.ui != null || s.tab != 0 || busy || !Browse.mayExtend(p) || pending != null || chat || access || p.homeSearch != null) return
         if (s.real) {
             Browse.cached(p)?.let {
                 update(it)

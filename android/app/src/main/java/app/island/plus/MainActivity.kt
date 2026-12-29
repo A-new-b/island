@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Conversation(p.messages, s.gull, !s.real, (s.limit - vm.used).coerceAtLeast(0), vm.busy,
                     { vm.cancel(); vm.chat = false }, vm::swapPet, { text, search -> vm.ask(text, search) },
-                    { word -> vm.update(p.copy(memories = (p.memories + word).distinct().takeLast(30)));vm.notifyUser("已记在当前档案") },
+                    vm::remember,
                     { vm.cancel();vm.update(p.copy(messages = emptyList())) }, vm::cancel,
                     startSearch = vm.startSearch, filters = p.resumeList().filters(), initialDraft = vm.initialDraft,
                     onSendUnfiltered = { vm.ask(it, search = true, ignoreOnce = true) },
@@ -231,6 +231,9 @@ class MainActivity : ComponentActivity() {
         vm.imports.ui?.let { form ->
             val profile = s.learning
             InterestScreen(form.copy(batches = profile.interests, paused = profile.paused, live = s.real), vm.imports::act)
+        }
+        vm.related?.let { ui ->
+            RelatedScreen(vm, ui, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
         }
         if (vm.access) AccessDialog(vm)
         alternative?.let { (work, anchor) ->

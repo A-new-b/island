@@ -268,11 +268,12 @@ private fun SeedCard(
                     Spacer(Modifier.width(4.dp))
                     Text(if (seed.tags.isEmpty()) "补充" else "编辑")
                 }
-            } else TextButton(onClick = { onAction(InterestAction.Similar(seed)) }) { Text("带到查找") }
+            } else TextButton(onClick = { onAction(InterestAction.Similar(seed)) }) { Text("找相似") }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagEditor(seed: InterestSeed, close: () -> Unit, apply: (List<String>) -> Unit) {
     var text by remember(seed.id) { mutableStateOf(seed.tags.joinToString("、")) }
@@ -294,6 +295,14 @@ private fun TagEditor(seed: InterestSeed, close: () -> Unit, apply: (List<String
                     label = { Text("用顿号分隔") }, placeholder = { Text("街头摄影、后期") },
                     minLines = 2, maxLines = 5, isError = error != null,
                     supportingText = { Text(error ?: if (terms.isEmpty()) "留空会跳过这一条。" else "每词最多 24 字　${terms.size} / 6") })
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (term in listOf("摄影", "编程", "AI", "生活", "手作", "阅读")) {
+                        val on = term in terms
+                        FilterChip(selected = on, enabled = on || terms.size < 6, onClick = {
+                            text = (if (on) terms - term else terms + term).joinToString("、")
+                        }, label = { Text(term) })
+                    }
+                }
             }
         },
         confirmButton = {
@@ -316,11 +325,12 @@ private fun ImportedBatches(ui: InterestUi, onAction: (InterestAction) -> Unit) 
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Image(painterResource(R.drawable.island_mark), null, Modifier.size(76.dp))
                 Text("还没有导入记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Hint("导入后可以用兴趣词找作品，也能整批撤销。")
+                Hint("导入后可以从一条作品找相似，也能整批撤销。")
                 FilledTonalButton(onClick = { onAction(InterestAction.Tab(0)) }) { Text("去粘贴") }
             }
         } else item {
-            Hint("真实「自动学习」档 · 兴趣词可带到找作品，发送前可编辑")
+            Hint(if (ui.live) "真实「自动学习」档 · 找相似前会确认搜索范围"
+                else "真实「自动学习」档 · 当前只在演示选集里找相似")
         }
         ui.batches.forEach { batch ->
             val open = expanded == batch.id

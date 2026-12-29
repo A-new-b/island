@@ -141,7 +141,7 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
         }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", prompt))
-            .put(JSONObject().put("role", "user").put("content", data.toString().replace(token, "…")))
+            .put(JSONObject().put("role", "user").put("content", PrivateText.safe(data.toString().replace(token, "…"))))
         val params = JSONObject()
             .put("result_format", "message")
             .put("enable_thinking", false)

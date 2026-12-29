@@ -59,6 +59,18 @@ class BailianTest {
         }
     }
 
+    @Test fun oldCredentialLikeTextIsRedactedBeforeWritingTheRequest() = runBlocking {
+        val prior = "sk-local-old-placeholder-123456"
+        assertTrue(PrivateText.suspect("想看 $prior"))
+        assertFalse(PrivateText.suspect("街拍，周末散步"))
+        server.enqueue(answer("摄影|实操|构图练习 [ref_2]", hit(2)))
+        client.search(KEY, "找摄影", "旧版误粘 $prior", "全部", listOf(prior))
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body.contains("找摄影"))
+        assertFalse(body.contains(prior))
+        assertFalse(body.contains(KEY))
+    }
+
     @Test fun offSiteHitsAreAvailableOnlyOnDeliberateLocalRelaxation() = runBlocking {
         server.enqueue(answer("AI|实操|部署到设备 [ref_2]", hit(2, "https://github.com/example/mobileAI")))
         var paid = 0

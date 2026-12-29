@@ -221,13 +221,15 @@ private fun PreferenceSwitch(title: String, checked: Boolean, note: String, onCh
 private fun EditPreferences(p: Profile, save: (Profile) -> Unit, close: () -> Unit) {
     var wish by rememberSaveable { mutableStateOf(p.wish) }
     var avoid by rememberSaveable { mutableStateOf(p.avoid) }
-    val valid = wish.length <= 200 && avoid.length <= 160
+    val unsafe = PrivateText.suspect(wish) || PrivateText.suspect(avoid)
+    val valid = wish.length <= 200 && avoid.length <= 160 && !unsafe
     AlertDialog(
         onDismissRequest = close,
         title = { Text("想看与避开") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("仅修改当前档案，下次推荐时生效。")
+                if (unsafe) Text("偏好里可能含有 Key，请删去后再保存。", color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(
                     value = wish, onValueChange = { wish = it }, label = { Text("我想看") },
                     placeholder = { Text("例如，摄影师在街头寻找光线的过程") },

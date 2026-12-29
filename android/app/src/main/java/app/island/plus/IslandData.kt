@@ -39,7 +39,7 @@ data class Profile(
     val homeSearch: String? = null, val savedSearch: String? = null,
     val reserve: List<Work> = emptyList(), val shown: Set<String> = emptySet(),
     val previous: ReturnList? = null, val autoClaimed: Boolean = false,
-    val interests: List<InterestBatch> = emptyList()
+    val interests: List<InterestBatch> = emptyList(), val relatedReturn: RelatedReturn? = null
 ) {
     fun withSearch(savedTab: Boolean, term: String?) = if (savedTab)
         copy(savedSearch = term?.take(120), saved = Anchor())
@@ -113,6 +113,11 @@ data class IslandState(
     fun update(p: Profile) = copy(profiles = profiles + (slot to p))
     fun afterLaunch(work: Work, success: Boolean, chooser: Boolean = false): IslandState {
         val p = profile
+        if (p.relatedReturn?.anchor?.opened == work.id) {
+            if (!success || chooser || work.demo == real) return this
+            val seen = (p.seen + work.id).toList().takeLast(300).toSet()
+            return update(p.copy(seen = seen).note(auto, Signal(work.topic, "点开", 1, work.id)))
+        }
         if (tab !in 0..1) return this
         val anchor = if (tab == 0) p.home else p.saved
         if (anchor.opened != work.id) return this

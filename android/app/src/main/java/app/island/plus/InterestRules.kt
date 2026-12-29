@@ -162,11 +162,16 @@ object InterestRules {
     /** Strongest match only. Repeated works, overlapping labels and many imports cannot stack. */
     fun bonus(w: Work, terms: List<String>): Int {
         if (w.demo || terms.isEmpty()) return 0
+        return relevance(w, terms)
+    }
+
+    internal fun relevance(w: Work, terms: List<String>): Int {
         var score = 0
         for (term in terms.take(MAX_TERMS)) {
             if (term.isBlank() || term.length > MAX_TAG_LENGTH) continue
             if (w.topic.equals(term, true)) return 8
-            fun matches(value: String) = topics[term]?.containsMatchIn(value) == true || containsWord(value, term)
+            val aliases = topics[term] ?: topics.values.firstOrNull { it.matches(term) }
+            fun matches(value: String) = aliases?.containsMatchIn(value) == true || containsWord(value, term)
             if (matches(w.title) || matches(w.topic)) score = 6
             else if (score == 0 && matches(w.style)) score = 3
         }
