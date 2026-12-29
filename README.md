@@ -29,3 +29,5 @@
 **Android 试用版 0.1.3**　[构建和试用](android/README.md) · [Stage 2 验证记录](project-memory/phases/android-mvp/current-handoff.md)
 
 可从免 Key 演示开始，试用单列推荐、两套档案、两个 AI 伙伴和外出回岛。Redmi 真机往返和百炼真实检索仍待验收。
+
+**下一阶段 · 个人试用周**　[Stage 1 定稿](project-memory/phases/android-personal-pilot/stage-01-preparation.md) · [V4 首次上机卡](project-memory/phases/android-personal-pilot/first-run.html) · [技术调研与离线复查](project-memory/phases/android-personal-pilot/research.md)
