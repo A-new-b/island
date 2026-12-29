@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-Assemble an offline trial card from a Build-Pilot report and five reviewed screenshots.
+Assemble an offline trial card from a Build-Pilot report and the reviewed device screenshots.
 #>
 [CmdletBinding()]
 param(

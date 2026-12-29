@@ -27,7 +27,8 @@ class PilotRunner : Instrumentation() {
             val count = Allowance(ctx)
             val mode = options.getString("mode")
             val n = options.getString("size")?.toIntOrNull() ?: 6
-            require(n in setOf(6, 60, 300))
+            if (mode == "cache") require(n in setOf(2, 6, 60, 294))
+            else require(n in setOf(6, 60, 300))
             val data = List(n) { i ->
                 val item = Demo.items[i % Demo.items.size]
                 item.copy(url = "https://sample.example.org/posts/${i + 1}", title = "样本${i + 1} · ${item.title}")
@@ -38,6 +39,21 @@ class PilotRunner : Instrumentation() {
             val fake = "local-fixture-not-a-service-credential"
             runBlocking {
                 when (mode) {
+                    "cache" -> {
+                        check(vault.load() == null)
+                        IslandDb.get(ctx).clearAllTables()
+                        val works = data.map { it.copy(demo = false) }
+                        val extra = works.first().let { sample ->
+                            List(6) { i -> sample.copy(url = "https://sample.example.org/new/$i",
+                                title = "缓存${i + 1} · ${sample.title}") }
+                        }
+                        val start = if (n == 2) Anchor() else Anchor(works[n - 2].id, n - 1)
+                        val profile = Profile(feed = works, home = start, reserve = extra, batch = 1)
+                        dao.put(LocalFormat.encode(IslandState(real = true).update(profile)))
+                        val ms = CacheProbe(this@PilotRunner).measure(works, extra, count.used())
+                        report.putString("cache_draw_ms", ms.toString())
+                        report.putString("cache_results", "unchanged_before_release,added_six,no_charge,no_key")
+                    }
                     "oversize" -> {
                         // Model an old version that stored a whole profile in one oversized SQLite row.
                         IslandDb.get(ctx).clearAllTables()
@@ -139,7 +155,8 @@ class PilotRunner : Instrumentation() {
             report.putString("result", "PASS_$mode" + "_$n")
             finish(Activity.RESULT_OK, report)
         } catch (e: Exception) {
-            report.putString("failure", e.javaClass.simpleName + "@" + e.stackTrace.firstOrNull { it.className.contains("PilotRunner") }?.lineNumber)
+            val origin = e.stackTrace.firstOrNull { it.className.contains("PilotRunner") || it.className.contains("CacheProbe") }
+            report.putString("failure", e.javaClass.simpleName + "@" + origin?.fileName + "#" + origin?.lineNumber)
             finish(Activity.RESULT_CANCELED, report)
         }
     }

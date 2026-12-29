@@ -20,7 +20,7 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument('--adb', default=r'E:\IslandTools\sdk\platform-tools\adb.exe')
     parser.add_argument('--run', action='store_true', help='perform the benchmark in the dedicated test package')
-    parser.add_argument('--mode', choices=('baseline', 'verify', 'feed', 'oversize', 'comparison', 'capacity'), default='feed')
+    parser.add_argument('--mode', choices=('baseline', 'verify', 'feed', 'oversize', 'comparison', 'capacity', 'cache'), default='feed')
     parser.add_argument('--samples', type=int, choices=(1, 3, 5), default=3)
     return parser.parse_args()
 
@@ -63,9 +63,10 @@ def run(args):
         shell('am', 'force-stop', PKG)
         result = shell('am', 'instrument', '-w', '-e', 'mode', mode, '-e', 'size', str(size), RUNNER)
         if 'PASS_' + mode + '_' + str(size) not in result:
-            codes = re.findall(r'INSTRUMENTATION_(?:CODE|RESULT): (?:failure=)?[\w@-]+', result)
+            codes = re.findall(r'INSTRUMENTATION_(?:CODE|RESULT): (?:failure=)?[\w@#.-]+', result)
             raise RuntimeError('Dedicated fixture failed: ' + str(codes[:4]))
         emit(mode=mode, size=size, fixture='pass')
+        return result
 
     def focus():
         data = shell('dumpsys', 'window')
@@ -92,6 +93,23 @@ def run(args):
         time.sleep(1.3)
         return field(data, r'TotalTime:\s*(\d+)')
 
+    if args.mode == 'cache':
+        identity()
+        if shell('cmd', 'connectivity', 'airplane-mode') != 'enabled' or \
+                'Wifi is disabled' not in shell('cmd', 'wifi', 'status'):
+            raise RuntimeError('Use the offline test AVD')
+        if '720x1560' not in shell('wm', 'size') or '300' not in shell('wm', 'density'):
+            raise RuntimeError('Unexpected device metrics')
+        for size in (2, 6, 60, 294):
+            timings = []
+            for _ in range(args.samples):
+                result = prepare('cache', size)
+                if 'cache_results=unchanged_before_release,added_six,no_charge,no_key' not in result:
+                    raise RuntimeError('Missing cache or budget assertions')
+                timings.append(field(result, r'cache_draw_ms=(\d+)'))
+            emit(size=size, after=size + 6, extra_usage=0, release_to_draw_ms=timings,
+                 median_ms=statistics.median(timings))
+        return
     if args.mode != 'feed':
         prepare(args.mode, 60)
         return

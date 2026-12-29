@@ -21,12 +21,12 @@ $baseline = (Resolve-Path -LiteralPath '.\project-work\android-mvp\results\v4\Is
 
 在专用机复核截图后，才使用 `New-PilotGuide.ps1`。它校验构建报告、APK 散列、版本与图片规格，嵌入原始截图和本地配图。生成的 HTML 可以单独复制，不会覆盖已有文件。模板为 `pilot-guide.html.in`。更换版本时须先人工核对示例内容、界面文案、权限和路径。
 
-以下示例使用本机 V18 的独立构建目录。五张 720 × 1560 的 PNG 文件位于该版本的测试目录，依次是 `v18-home`、`v18-fallback`、`v18-import`、`v18-batch` 与 `v18-similar`。截图须仅含演示数据，不允许包含密钥、个人账号或私人收藏。
+以下示例使用本机 V19 的独立构建目录。五张 720 × 1560 的 PNG 文件位于该版本的测试目录，依次是 `v19-home`、`v19-fallback`、`v19-import`、`v19-batch` 与 `v19-similar`。第六张是 1560 × 720 的横屏回岛截图 `v19-rotate-landscape-at-return.png`。截图须仅含演示数据，不允许包含密钥、个人账号或私人收藏。
 
 ```powershell
 $results = '.\project-work\android-personal-pilot\results'
-$report = Join-Path $results 'v18-0.1.17-20261230-041214-841\checks.json'
-$captures = Join-Path $results 'v18'
+$report = Join-Path $results 'v19-0.1.18-20261230-044913-534\checks.json'
+$captures = Join-Path $results 'v19'
 $out = New-Item -ItemType Directory -Path (Join-Path $results ('guide-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')))
 .\android\qa\New-PilotGuide.ps1 -Checks $report -Screenshots $captures -Destination $out.FullName
 ```
@@ -104,6 +104,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Inspect the portrait return first' }
 if ($LASTEXITCODE -ne 0) { throw 'Inspect the landscape return' }
 ```
 
+## 连续分享与草稿保护
+
+使用上述专用机的全新演示数据。先在「导入兴趣」用三行文本创建唯一一批合成记录，三行分别为 `Night photography`、`Kotlin project` 和 `AI Kotlin tools`。在批量选词中取消 Kotlin，仅确认「2 条 · 摄影、AI」。不要带入任何其他记录或使用个人设备。切到「自动学习」的演示选集，保留「博客 · 生活」筛选、读书卡和默认守塔猫。
+
+```powershell
+& $python -B -X utf8 .\android\qa\verify_shares.py --run | Tee-Object -FilePath "$reports\shares.jsonl"
+if ($LASTEXITCODE -ne 0) { throw 'Inspect incoming shares, drafts and batch undo' }
+```
+
+脚本只在离线 AVD 内，把两条固定的 B 站演示链接作为文本发给孤岛。完成第一条后直接分享第二条，在第二条预览里再送入另一条，检查草稿仍然保留。第二条确认后更换分享参数，检查重复识别。最后只撤销脚本刚确认的两批，检查既有两条兴趣和发现页位置。脚本中断后，先看屏幕与日志再处理测试数据，不能直接重复执行。此项没有测试 B 站客户端自身的分享菜单。
+
 ## 独立测试包和旧版升级
 
 `-PislandFixture` 仅为调试构建增加 `.fixture` 应用 ID 和测试运行器。运行器会清空或覆盖专用测试包里的合成数据。它拒绝普通包名。试用包不包含测试运行器。两包图标相同，回岛复测前只保留要测的那一个。
@@ -131,11 +142,19 @@ if ($LASTEXITCODE -ne 0) { throw 'Runner installation failed' }
 | baseline | 只在全新 V4 隔离包写四个合成档案、60 条作品、收藏、历史、用量和一段虚构凭据。 |
 | verify | 覆盖安装新隔离包和运行器后立即读回上述数据。与 baseline 在设备的同一天执行，期间不要启动其他写入模式。 |
 | feed | 覆盖合成数据并清掉之前的测试凭据。分 6、60、300 条记录 am start -W 的启动时间。每组滑动三次取得 gfxinfo 帧分位，强停冷启核对可见标题。 |
+| cache | 飞行模式、Wi-Fi 关闭后，要求没有测试凭据。分别从 2、6、60、294 条作品起步，另有本地缓存 6 条。只向专用测试包自己的 Activity 发送滑动事件，检查放手前不追加、放手后按序追加 6 条且无计次。 |
 | oversize | 创建超过 2 MiB 的旧格式快照，验证成功迁移、再次读取与损坏快照原样保留。 |
 | comparison | 写入六件合成作品和一个摄影兴趣。进入测试包的偏好 → 学习记录 → 对比兴趣排序，观察揭晓前后的差异。 |
 | capacity | 写入 239 条合成兴趣。新预览至少两条，修改第二条，先确认第一条，再管理旧批次。取消或腾出空间后检查草稿。 |
 
-comparison 和 capacity 需要测试凭据为空，可在 feed 后运行。打开专用测试界面可用以下命令。
+cache、comparison 和 capacity 需要测试凭据为空，可在 feed 后运行。cache 在设备竖屏 720 × 1560、300 dpi、默认字号下测量。每次先等待列表静止，用固定手势上滑后停顿再松手。用设备时钟记录从松手到首个观察到新列表长度的绘制回调。这个指标不含图片全部解码、联网取新批次和显示屏实际呈现的时间。
+
+```powershell
+& $python -B -X utf8 .\android\qa\fixtures\probe.py --run --mode cache --samples 3
+if ($LASTEXITCODE -ne 0) { throw 'Review the cache gesture and usage' }
+```
+
+打开专用测试界面可用以下命令。
 
 ```powershell
 & $adb -s $testDevice shell am start -W -n app.island.plus.fixture/app.island.plus.MainActivity
