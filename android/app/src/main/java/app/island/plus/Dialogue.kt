@@ -23,6 +23,14 @@ internal object Dialogue {
         return p.copy(messages = (lines.dropLast(1) + asked + answered).takeLast(60))
     }
 
+    fun refined(current: String, previous: List<String>): String {
+        if (previous.isEmpty()) return current
+        val remaining = 600 - current.length - 1
+        if (remaining <= 0) return current
+        val earlier = previous.joinToString("，").take(remaining)
+        return "$earlier，$current"
+    }
+
     fun history(p: Profile, text: String, search: Boolean): List<String> {
         val current = text.trim()
         if (current.isEmpty() || reset.containsMatchIn(current)) return emptyList()

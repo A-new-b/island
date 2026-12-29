@@ -53,6 +53,17 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
         .build()
 
     suspend fun search(
+        key: String, query: String, preference: String, source: String,
+        history: List<String>, onDispatch: () -> Unit = {}
+    ): List<Work> {
+        val selected = candidates(key, query, preference, source, history, onDispatch)
+            .filter { source == "全部" || it.source == source }
+        if (selected.isEmpty()) throw NoSources("没有找到能核对来源的作品，请换个话题或来源。")
+        return selected
+    }
+
+    // Keep verified off-scope hits for an explicit, local one-off relaxation in Discover.
+    suspend fun candidates(
         key: String,
         query: String,
         preference: String,
@@ -85,7 +96,7 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
         return request(key, SEARCH_PROMPT, data, options, onDispatch) { answer, output ->
             val hits = output.optJSONObject("search_info")?.optJSONArray("search_results")
             if (hits == null || hits.length() == 0) throw NoSources("没有检索到来源，请换个话题或来源。")
-            works(answer, hits, source, key.trim())
+            works(answer, hits, key.trim())
         }
     }
 
@@ -206,7 +217,7 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
         return root.getJSONObject("output")
     }
 
-    private fun works(answer: String, hits: JSONArray, source: String, token: String): List<Work> {
+    private fun works(answer: String, hits: JSONArray, token: String): List<Work> {
         // An index shared by two hits cannot unambiguously identify either work.
         val byIndex = (0 until hits.length()).mapNotNull(hits::optJSONObject)
             .groupBy { it.opt("index")?.toString().orEmpty() }
@@ -225,7 +236,6 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
             if (title.isEmpty() || topic.isEmpty() || style.isEmpty() || reason.isEmpty()) continue
             if (line.contains("://") || !url.startsWith("https://", ignoreCase = true)) continue
             val id = Sources.identity(url) ?: continue
-            if (source != "全部" && Sources.name(url) != source) continue
             if (!seen.add(id)) continue
             val photo = when (topic) {
                 "摄影" -> "camera"

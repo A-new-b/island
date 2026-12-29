@@ -58,10 +58,26 @@ class MainActivity : ComponentActivity() {
             }.onFailure { vm.notifyUser("可在系统设置中查看孤岛的通知权限") }
         }
     }
+    private fun acceptShare(incoming: Intent) {
+        if (incoming.action != Intent.ACTION_SEND || incoming.type?.substringBefore(';') != "text/plain") return
+        // Read only explicit share text. No streams, URIs, clipboard scan, automatic Star fetch or AI.
+        val text = runCatching {
+            incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(32769)?.toString()
+        }.getOrNull().orEmpty()
+        setIntent(Intent(Intent.ACTION_MAIN).setClass(this, MainActivity::class.java))
+        vm.importInterests(text)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        acceptShare(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val restoring = savedInstanceState != null || intent.action == Outbound.ACTION_RETURN
+        val restoring = savedInstanceState != null || intent.action == Outbound.ACTION_RETURN || intent.action == Intent.ACTION_SEND
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) acceptShare(intent)
         setContent {
             val s = vm.state
             val colors = lightColorScheme(
@@ -178,7 +194,8 @@ class MainActivity : ComponentActivity() {
                             { enabled ->
                                 vm.change(s.copy(overlay = enabled))
                                 if (enabled && !allowed) Outbound.requestPermission(this@MainActivity)
-                            }, { vm.access = true }, ::talk, notifications, this@MainActivity::enableReturnNotification)
+                            }, { vm.access = true }, ::talk, notifications, this@MainActivity::enableReturnNotification,
+                            { vm.importInterests() })
                     } else key(s.slot, s.tab, vm.scrollToken) {
                         Discover(vm, ::talk, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
                     }
@@ -210,6 +227,10 @@ class MainActivity : ComponentActivity() {
                     onSendUnfiltered = { vm.ask(it, search = true, ignoreOnce = true) },
                     conflict = vm.conflict?.label, onRelax = vm::relax)
             }
+        }
+        vm.imports.ui?.let { form ->
+            val profile = s.learning
+            InterestScreen(form.copy(batches = profile.interests, paused = profile.paused, live = s.real), vm.imports::act)
         }
         if (vm.access) AccessDialog(vm)
         alternative?.let { (work, anchor) ->

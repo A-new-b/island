@@ -53,8 +53,17 @@ class BrowseTest {
         val next = Browse.cached(p)!!
         assertTrue(next.exhausted)
         assertEquals(300, next.feed.size)
+        assertFalse(Browse.mayExtend(next.copy(exhausted = false, source = "博客")))
         assertNull(Browse.cached(next))
         assertEquals(6, Browse.display(first, full, "", false, true, false).feed.size)
+    }
+
+    @Test fun refinedIntentRetainsExclusionsForLaterContinuation() {
+        val query = Dialogue.refined("只要夜间的", listOf("想看摄影，不看导购"))
+        val p = first.copy(query = query)
+        assertTrue(query.contains("摄影"))
+        assertTrue(p.rank(listOf(live.first().copy(title = "摄影导购")), false).isEmpty())
+        assertEquals("阅读", Dialogue.refined("阅读", emptyList()))
     }
 
     @Test fun prefetchMarkSurvivesProcessDeathAndStaysInsideProfile() {

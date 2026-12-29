@@ -77,8 +77,9 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
         }.collect { vm.visibleCard = it }
     }
     DisposableEffect(Unit) { onDispose { vm.visibleCard = null } }
-    LaunchedEffect(scroll, keys) {
-        if (saved || !s.real) return@LaunchedEffect
+    val readable = !saved && s.real && !vm.chat && !vm.access && vm.imports.ui == null
+    LaunchedEffect(scroll, keys, readable) {
+        if (!readable) return@LaunchedEffect
         snapshotFlow {
             val info = scroll.layoutInfo
             info.visibleItemsInfo.filter { item ->
@@ -110,8 +111,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 }
             }
     }
-    val eligible = !saved && !searching && !vm.chat && !vm.access && !filter && !vm.busy &&
-        !p.exhausted && vm.pending == null && (!s.real || p.reserve.isNotEmpty() || s.automatic && !p.autoClaimed)
+    val eligible = !saved && !searching && !vm.chat && !vm.access && vm.imports.ui == null && !filter && !vm.busy &&
+        Browse.mayExtend(p) && vm.pending == null && (!s.real || p.reserve.isNotEmpty() || s.automatic && !p.autoClaimed)
     val tail = list.lastOrNull()?.takeIf { eligible }?.let {
         FeedAdvance.Tail(s.slot, p.batch, it.id, p.source, p.format, p.topic, p.query)
     }
@@ -188,7 +189,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                             }
                             if (p.previous != null) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("仅本次放宽 · ${p.query}", Modifier.weight(1f),
+                                    Text(listOf("本次查找", p.query, active).filter(String::isNotBlank).joinToString(" · "), Modifier.weight(1f),
                                         maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
                                     TextButton(onClick = vm::restoreList) { Text("回到原列表") }
                                 }
@@ -198,7 +199,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                         modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
                                     TextButton(onClick = {
                                         vm.update(p.copy(query = ""))
-                                        vm.chooseFilter("全部", "全部", "全部")
+                                        vm.chooseFilter("全部", "全部", "全部", reset = true)
                                     }) { Text("清除") }
                                 }
                             }
@@ -209,6 +210,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                     Text("我的收藏", fontSize = 23.sp, fontWeight = FontWeight.Bold)
                                     Text("两个档案共用 · ${s.bookmarks.size} 条", color = color.onSurfaceVariant, fontSize = 13.sp)
                                 }
+                                TextButton(onClick = { vm.importInterests() }) { Text("导入兴趣") }
                                 IconButton(onClick = { search(if (searching) null else "") }) { Icon(Icons.Outlined.Search, "搜索收藏") }
                             }
                         }
@@ -242,7 +244,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                 Button(onClick = vm::refresh) { Text(if (s.real) "按偏好找作品" else "换一批") }
                                 if (filtering) TextButton(onClick = { vm.chooseFilter("全部","全部","全部") }) { Text("清除筛选") }
                             }
-                            p.exhausted -> {
+                            !Browse.mayExtend(p) -> {
                                 Text(if (s.real) "暂时没有新内容" else "已看完本次演示选集", color = color.onSurfaceVariant)
                                 TextButton(onClick = if (s.real) vm::refresh else ({ vm.access = true })) {
                                     Text(if (s.real) "重新寻找" else "配置百炼，发现更多作品")

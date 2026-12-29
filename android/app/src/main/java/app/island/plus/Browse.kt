@@ -37,6 +37,8 @@ internal object Browse {
     private const val KEEP = 36
     const val BATCH = 6
 
+    fun mayExtend(p: Profile) = !p.exhausted && p.feed.size < LIMIT
+
     fun matches(p: Profile, candidates: List<Work>, auto: Boolean, text: String, live: Boolean): List<Work> {
         val ranked = p.rank(candidates, auto, text)
         return if (live) ranked else ranked.filter(DemoMatch(text)::matches)

@@ -59,6 +59,18 @@ class BailianTest {
         }
     }
 
+    @Test fun offSiteHitsAreAvailableOnlyOnDeliberateLocalRelaxation() = runBlocking {
+        server.enqueue(answer("AI|实操|部署到设备 [ref_2]", hit(2, "https://github.com/example/mobileAI")))
+        var paid = 0
+        val candidates = client.candidates(KEY, "AI", "", "博客", emptyList()) { paid++ }
+        val p = Profile(source = "博客")
+        assertTrue(candidates.none(p::accepts))
+        val widened = p.searchScope(true)
+        assertEquals("GitHub", Browse.matches(widened, candidates, false, "AI", true).filter(widened::accepts).single().source)
+        assertEquals(1, server.requestCount)
+        assertEquals(1, paid)
+    }
+
     @Test fun referencesAreMatchedByIndexAndDuplicatesAreExcluded() = runBlocking {
         server.enqueue(answer(
             "摄影|外拍记录|通过人物背光练习构图 [ref_4]\n" +

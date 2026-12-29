@@ -39,7 +39,7 @@ fun Preferences(
     s: IslandState, used: Int, hasKey: Boolean, permission: Boolean,
     onProfile: (Profile) -> Unit, onSwitch: () -> Unit, onGull: () -> Unit,
     onQuiet: () -> Unit, onOverlay: (Boolean) -> Unit, onAccess: () -> Unit, onChat: () -> Unit,
-    notifications: Boolean, onNotification: () -> Unit
+    notifications: Boolean, onNotification: () -> Unit, onImport: () -> Unit
 ) {
     val p = s.profile
     val colors = MaterialTheme.colorScheme
@@ -67,6 +67,7 @@ fun Preferences(
             )
             HorizontalDivider(color = colors.outlineVariant)
             PreferenceLink(Icons.Rounded.Tune, "想看与避开", "编辑") { panel = PreferencePanel.Rules }
+            PreferenceLink(Icons.Rounded.Bookmarks, "导入兴趣", "分享 · 公开 Star", onImport)
             PreferenceLink(Icons.Rounded.BookmarkBorder, "记住的事", "${p.memories.size} 条") {
                 panel = PreferencePanel.Memory
             }
@@ -330,10 +331,11 @@ private fun LearningPanel(p: Profile, save: (Profile) -> Unit, close: () -> Unit
         val cancel = { confirmClear = false }
         AlertDialog(
             onDismissRequest = cancel, title = { Text("清空学习记录？") },
-            text = { Text("本档的话题分数和学习记录会全部删除，无法撤销。收藏、记忆、偏好和主动反馈都会保留。") },
+            text = { Text("删除本档全部话题分数和 ${p.interests.size} 批导入记录，无法撤销。收藏、记忆、偏好和主动反馈保留。") },
             confirmButton = {
                 TextButton(onClick = {
-                    save(p.copy(signals = emptyList()))
+                    save(p.copy(signals = emptyList(), interests = emptyList(), reserve = emptyList(),
+                        previous = p.previous?.copy(reserve = emptyList())))
                     cancel()
                 }) { Text("确认清空", color = MaterialTheme.colorScheme.error) }
             },
@@ -354,10 +356,14 @@ private fun LearningPanel(p: Profile, save: (Profile) -> Unit, close: () -> Unit
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Text(
-                        if (topics.isEmpty()) "暂无学习记录。这里只记录你在本档的操作。"
+                        if (topics.isEmpty()) "暂时没有行为分数。这里只记录你在本档的操作。"
                         else "分数越高，作品越靠前。每个话题的分数在 −10 到 +10 之间，明确要求优先。",
                         Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall
                     )
+                }
+                if (p.interests.isNotEmpty()) item {
+                    Text("已确认的兴趣词 · ${InterestRules.terms(p.interests).joinToString("、")}。可在「导入兴趣」里整批撤销。",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 12.dp))
                 }
                 items(topics, key = { it.key }) { (topic, score) ->
                     val sources = grouped.getValue(topic).groupBy { it.kind }.entries.joinToString(" · ") { (kind, events) ->
@@ -371,7 +377,7 @@ private fun LearningPanel(p: Profile, save: (Profile) -> Unit, close: () -> Unit
         },
         confirmButton = { TextButton(onClick = close) { Text("完成") } },
         dismissButton = {
-            TextButton(enabled = topics.isNotEmpty(), onClick = { confirmClear = true }) { Text("清空学习记录") }
+            TextButton(enabled = topics.isNotEmpty() || p.interests.isNotEmpty(), onClick = { confirmClear = true }) { Text("清空学习记录") }
         }
     )
 }

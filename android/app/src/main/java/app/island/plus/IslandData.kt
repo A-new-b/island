@@ -38,7 +38,8 @@ data class Profile(
     val exhausted: Boolean = false, val lastAuto: String = "",
     val homeSearch: String? = null, val savedSearch: String? = null,
     val reserve: List<Work> = emptyList(), val shown: Set<String> = emptySet(),
-    val previous: ReturnList? = null, val autoClaimed: Boolean = false
+    val previous: ReturnList? = null, val autoClaimed: Boolean = false,
+    val interests: List<InterestBatch> = emptyList()
 ) {
     fun withSearch(savedTab: Boolean, term: String?) = if (savedTab)
         copy(savedSearch = term?.take(120), saved = Anchor())
@@ -70,6 +71,10 @@ data class Profile(
         if (auto) append("；仅作参考的兴趣权重：").append(weights().entries.sortedByDescending { it.value }.take(6))
         if (format != "全部") append("；形式：").append(format)
         if (topic != "全部") append("；话题：").append(topic)
+        if (auto && interests.isNotEmpty()) {
+            val words = InterestRules.terms(interests)
+            if (words.isNotEmpty()) append("；用户确认的兴趣词：").append(words.joinToString("、"))
+        }
     }
 
     fun permitted(candidates: List<Work>, guard: DemoMatch = DemoMatch(query)): List<Work> {
@@ -83,10 +88,14 @@ data class Profile(
     fun rank(candidates: List<Work>, auto: Boolean, intent: String = query): List<Work> {
         val guard = DemoMatch(intent)
         val scores = if (auto) weights() else emptyMap()
-        return permitted(candidates, guard).map { w ->
+        val terms = if (auto && interests.isNotEmpty()) InterestRules.terms(interests) else emptyList()
+        val accepted = permitted(candidates, guard)
+        val fresh = if (auto && interests.isNotEmpty()) OriginKeys.exclude(accepted, interests.flatMap { it.items }) else accepted
+        return fresh.map { w ->
             val match = if (guard.boosts(w.topic)) 60 else 0
             val interest = if (w.topic.isNotBlank() && wish.contains(w.topic, true)) 5 else 0
-            w to (match + interest + (scores[w.topic] ?: 0) - (if (w.style in less) 18 else 0))
+            val imported = if (terms.isEmpty()) 0 else InterestRules.bonus(w, terms)
+            w to (match + interest + imported + (scores[w.topic] ?: 0) - (if (w.style in less) 18 else 0))
         }.sortedByDescending { it.second }.map { it.first }
     }
 }
