@@ -21,12 +21,12 @@ $baseline = (Resolve-Path -LiteralPath '.\project-work\android-mvp\results\v4\Is
 
 在专用机复核截图后，才使用 `New-PilotGuide.ps1`。它校验构建报告、APK 散列、版本与图片规格，嵌入原始截图和本地配图。生成的 HTML 可以单独复制，不会覆盖已有文件。模板为 `pilot-guide.html.in`。更换版本时须先人工核对示例内容、界面文案、权限和路径。
 
-以下示例使用本机 V19 的独立构建目录。五张 720 × 1560 的 PNG 文件位于该版本的测试目录，依次是 `v19-home`、`v19-fallback`、`v19-import`、`v19-batch` 与 `v19-similar`。第六张是 1560 × 720 的横屏回岛截图 `v19-rotate-landscape-at-return.png`。截图须仅含演示数据，不允许包含密钥、个人账号或私人收藏。
+以下示例使用本机 V20 的独立构建目录。五张 720 × 1560 的 PNG 文件位于该版本的测试目录，依次是 `v20-home`、`v20-fallback`、`v20-import`、`v20-batch` 与 `v20-similar`。第六张是 1560 × 720 的横屏回岛截图 `v20-rotate-landscape-at-return.png`。截图须仅含演示数据，不允许包含密钥、个人账号或私人收藏。
 
 ```powershell
 $results = '.\project-work\android-personal-pilot\results'
-$report = Join-Path $results 'v19-0.1.18-20261230-044913-534\checks.json'
-$captures = Join-Path $results 'v19'
+$report = Join-Path $results 'v20-0.1.19-20261230-054121-776\checks.json'
+$captures = Join-Path $results 'v20'
 $out = New-Item -ItemType Directory -Path (Join-Path $results ('guide-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')))
 .\android\qa\New-PilotGuide.ps1 -Checks $report -Screenshots $captures -Destination $out.FullName
 ```
@@ -184,3 +184,16 @@ gradle -p "$work\android" :app:assembleDebug :app:assembleDebugAndroidTest -Pisl
 ```
 
 用该目录的构建输出重复上方检查和安装步骤。运行器的 baseline 和 verify 分别在原版和新版执行。每次做独立基线时均从空的专用设备或空的测试包开始。性能数据是调试包在该模拟器上的相对观测，启动时间不等于首屏所有图片完成时间。不要将调试包交给试用者。
+
+## 合并核对同一版的完整记录
+
+`check_reports.py` 只读取指定文件。各类选项独立可选，汇总时使用完整的同次成功记录。不要拼接失败与重试。以下示例使用本机保留的 V19 目录。V20 仅重跑了部分场景，连续分享和缓存测试结果保存在 v20 目录，不能与 V19 拼为同一批。旋转两份记录的顺序为先转回竖屏、直接在横屏回岛。
+
+```powershell
+$r = '.\project-work\android-personal-pilot\results\v19'
+& $python -B -X utf8 .\android\qa\check_reports.py "$r\v19-sources.jsonl" "$r\v19-trips.jsonl" `
+    --reopen "$r\v19-reopen.jsonl" --navigation "$r\v19-navigation.jsonl" `
+    --journeys "$r\v19-mixed-manual-cat.jsonl" "$r\v19-mixed-manual-gull.jsonl" "$r\v19-mixed-learn-gull.jsonl" "$r\v19-mixed-learn-cat.jsonl" `
+    --rotation "$r\v19-rotation-portrait.jsonl" "$r\v19-rotation-landscape.jsonl"
+if ($LASTEXITCODE -ne 0) { throw 'Incomplete or inconsistent run' }
+```

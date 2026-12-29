@@ -153,6 +153,62 @@ def journeys(paths):
     return dict(groups=len(paths), returns=len(paths) * len(CONTEXTS), long_visit_sec=dwell, max_delta_dp=peak)
 
 
+def shares(rows):
+    cases = ("first-confirmed", "next-preview", "pending-protected",
+             "same-work-different-parameters", "both-undone-prior-preserved")
+    check(len(rows) == len(cases) + 2 and rows[0]["event"] == "start" and rows[0]["offline"] is True,
+          "Incomplete or repeated sharing run")
+    for row, name in zip(rows[1:-1], cases):
+        check(row["event"] == "pass" and row["case"] == name, "Missing consecutive share step")
+    end = rows[-1]
+    check(end["event"] == "complete" and end["cases"] == len(cases), "No share completion")
+    check(all(re.fullmatch("[0-9a-f]{16}", row["viewport"]) for row in (rows[0], end))
+          and (delta(end) > 0 or rows[0]["viewport"] == end["viewport"]), "Wrong feed after shares")
+    return dict(cases=len(cases), max_delta_dp=max(delta(rows[3]), delta(end)))
+
+
+def cache(rows):
+    # A separate offline debug package exercises the full gesture and draw callback.
+    sizes = (2, 6, 60, 294)
+    check(len(rows) % len(sizes) == 0, "Incomplete cache run")
+    width = len(rows) // len(sizes)
+    check(width - 1 in (1, 3, 5), "Unexpected cache sample count")
+    medians = {}
+    for i, size in enumerate(sizes):
+        group = rows[i * width:(i + 1) * width]
+        check(all(x == dict(mode="cache", size=size, fixture="pass") for x in group[:-1]),
+              "Missing successful cache sample")
+        row = group[-1]
+        values = row["release_to_draw_ms"]
+        check(row["size"] == size and row["after"] == size + 6 and type(row["extra_usage"]) is int
+              and row["extra_usage"] == 0, "Wrong cache result or charge")
+        check(isinstance(values, list) and len(values) == width - 1
+              and all(type(ms) is int and ms >= 0 for ms in values), "Invalid gesture timing")
+        median = sorted(values)[len(values) // 2]
+        check(type(row["median_ms"]) is int and row["median_ms"] == median, "Incorrect cache median")
+        medians[size] = median
+    return dict(gestures=(width - 1) * len(sizes), median_ms=medians, extra_usage=0)
+
+
+def rotation(rows, landscape):
+    from verify_return import DEFAULT
+    check(len(rows) == 4, "Incomplete rotation run")
+    start, external, returned, end = rows
+    check(start["event"] == "start" and start["title"] == DEFAULT and start["landscape"] is landscape,
+          "Wrong rotation case")
+    check(external["event"] == "rotated" and external["viewer_address_checked"] is True
+          and returned["event"] == "returned" and returned["overlay_removed"] is True,
+          "Incomplete rotated return")
+    width, height = (1560, 720) if landscape else (720, 1560)
+    for bounds, w, h, minimum in ((start["rect"], 720, 1560, 34), (external["overlay"], 1560, 720, 0),
+                                  (returned["target"], width, height, 34)):
+        left, top, right, bottom = bounds
+        check(all(type(x) is int for x in bounds) and 0 <= left < right <= w and 0 <= top < bottom <= h
+              and bottom - top > minimum, "Clipped or missing rotation target")
+    check(end["event"] == "complete" and end["restored_rotation"] is True, "Rotation not restored")
+    return dict(landscape=landscape, max_delta_dp=delta(end))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", type=Path)
@@ -160,6 +216,10 @@ def main():
     parser.add_argument("--reopen", type=Path, help="Additional A–B–A revisit log")
     parser.add_argument("--navigation", type=Path, help="Additional in-app Back log")
     parser.add_argument("--journeys", type=Path, nargs=4, help="Four five-journey logs, one per combination")
+    parser.add_argument("--shares", type=Path, help="Consecutive synthetic Android shares")
+    parser.add_argument("--cache", type=Path, help="Offline debug fixture cache gesture log")
+    parser.add_argument("--rotation", type=Path, nargs=2, metavar=("PORTRAIT", "LANDSCAPE"),
+                        help="Rotated viewer, returning in portrait then in landscape")
     args = parser.parse_args()
     try:
         verified = {
@@ -172,6 +232,13 @@ def main():
             verified["navigation"] = navigation(load_rows(args.navigation))
         if args.journeys:
             verified["journeys"] = journeys(args.journeys)
+        if args.shares:
+            verified["shares"] = shares(load_rows(args.shares))
+        if args.cache:
+            verified["fixture_cache"] = cache(load_rows(args.cache))
+        if args.rotation:
+            verified["rotation"] = [rotation(load_rows(path), case)
+                                    for path, case in zip(args.rotation, (False, True))]
     except (CheckError, OSError, ValueError, KeyError, TypeError, IndexError) as exc:
         parser.error(f"Invalid device reports: {exc}")
     print(json.dumps(verified, sort_keys=True))
