@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PartnerPlacementTest {
+    @Test fun noOverlapWithLongReasonsOrActionsAtLargeType() {
+        val text = listOf(83..638, 928..1530)
+        for (y in 0..790) {
+            val next = PartnerPlacement.unobstructed(y, 790, 98, text)
+            assertTrue(next in 638..790)
+        }
+        assertEquals(-1, PartnerPlacement.unobstructed(300, 745, 98, listOf(-10..900)))
+    }
+
     @Test fun clearsSavedMoreButtonAndPreservesGoodPositions() {
         val actions = listOf(630..740)
         assertEquals(740, PartnerPlacement.top(646, 1059, 98, actions))

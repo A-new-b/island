@@ -129,6 +129,16 @@ data class IslandState(
     }
     fun seeded(): IslandState = if (real || slot in profiles) this else
         update(Profile(feed = Demo.items.take(6), batch = 1))
+    internal fun beforeOpen(w: Work, anchor: Anchor, list: RelatedReturn? = null): IslandState {
+        val target = anchor.copy(opened = w.id)
+        val p = profile
+        return update(when {
+            list != null -> p.copy(relatedReturn = list.copy(anchor = target))
+            tab == 0 -> p.copy(home = target, relatedReturn = null)
+            else -> p.copy(saved = target, relatedReturn = null)
+        })
+    }
+
     fun toggleBookmark(work: Work): IslandState {
         val exists = bookmarks.any { it.id == work.id }
         val items = if (exists) bookmarks.filterNot { it.id == work.id } else listOf(work.bookmark()) + bookmarks
@@ -137,7 +147,10 @@ data class IslandState(
             p = if (exists) p.copy(signals = p.signals.filterNot { it.kind == "收藏" && it.work == work.id })
                 else p.note(true, Signal(work.topic, "收藏", 4, work.id))
         }
-        return copy(bookmarks = items).update(p.copy(saved = Anchor()))
+        // The anchor is keyed by work. Keep it across insertions and unrelated removals.
+        // If the opened work was removed, indexIn falls back to the nearest valid neighbour.
+        val saved = if (exists && p.saved.opened == work.id) p.saved.copy(opened = "") else p.saved
+        return copy(bookmarks = items).update(p.copy(saved = if (items.isEmpty()) Anchor() else saved))
     }
 }
 
@@ -145,9 +158,41 @@ data class IslandState(
 @Entity(tableName = "snapshots")
 data class Snapshot(@PrimaryKey val slot: String, val payload: String)
 
+/** Avoid selecting a legacy multi-megabyte value into a single Android CursorWindow. */
+data class ReadableRow(val slot: String, val body: String?)
+
 @Dao
 interface Snapshots {
-    @Query("SELECT * FROM snapshots") suspend fun all(): List<Snapshot>
+    @Query("SELECT slot, CASE WHEN length(CAST(payload AS BLOB)) <= 524288 THEN payload END AS body FROM snapshots")
+    suspend fun readable(): List<ReadableRow>
+
+    @Query("SELECT substr(payload, :start, :size) FROM snapshots WHERE slot = :slot")
+    suspend fun portion(slot: String, start: Int, size: Int): String
+
+    @Transaction
+    suspend fun all(): List<Snapshot> {
+        val headers = readable()
+        if (headers.none { it.body == null }) return headers.map { Snapshot(it.slot, requireNotNull(it.body)) }
+        val rows = headers.map { header ->
+            val value = header.body ?: buildString {
+                // SQLite indexes text by Unicode code points, starting at one.
+                val step = 96 * 1024
+                var start = 1
+                while (true) {
+                    val part = portion(header.slot, start, step)
+                    append(part)
+                    if (part.codePointCount(0, part.length) < step) break
+                    start += step
+                }
+            }
+            Snapshot(header.slot, value)
+        }
+        // Only replace the old representation if every profile has decoded successfully.
+        val before = LocalFormat.Layout(rows)
+        val after = LocalFormat.layout(LocalFormat.decode(rows))
+        applyChanges(after.changed(before), after.removed(before))
+        return after.rows.values.toList()
+    }
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(rows: List<Snapshot>)
 
     @Query("DELETE FROM snapshots WHERE slot IN (:names)") suspend fun drop(names: List<String>)

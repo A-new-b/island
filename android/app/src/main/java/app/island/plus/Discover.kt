@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
+private const val COVER_RATIO = 2.04f
 private val platforms = listOf("全部", "B站", "小红书", "微信公众号", "YouTube", "GitHub", "博客")
 private val formats = listOf("全部", "视频", "图文", "项目")
 
@@ -184,6 +185,12 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                     if (s.real) {
                                         Text(if (vm.hasKey) "今日 ${vm.used}/${s.limit} ›" else "补填 Key ›",
                                             fontSize = 12.sp, color = color.primary, fontWeight = FontWeight.SemiBold)
+                                    } else if (LocalCompact.current) {
+                                        Column {
+                                            Text("演示选集", fontSize = 12.sp, lineHeight = 16.sp, color = color.onSurfaceVariant)
+                                            Text("设置 AI ›", fontSize = 12.sp, lineHeight = 16.sp, color = color.primary,
+                                                fontWeight = FontWeight.SemiBold)
+                                        }
                                     } else {
                                         Text("演示选集", fontSize = 12.sp, color = color.onSurfaceVariant,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -194,8 +201,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                                     Icon(Icons.Outlined.Search, "搜索当前列表", Modifier.size(22.dp))
                                 }
                                 TextButton(onClick = { filter = true }, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                                    Icon(Icons.Outlined.FilterList, null, Modifier.size(19.dp))
-                                    Text(" 筛选")
+                                    if (!LocalCompact.current) Icon(Icons.Outlined.FilterList, null, Modifier.size(19.dp))
+                                    Text(if (LocalCompact.current) "筛选" else " 筛选")
                                 }
                             }
                             if (p.previous != null) {
@@ -334,13 +341,13 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
 @Composable private fun Hero(s: IslandState, talk: () -> Unit) {
     val today = LocalDate.now()
     val ink = MaterialTheme.colorScheme.onSurface
-    Box(Modifier.fillMaxWidth().height(152.dp).clip(RoundedCornerShape(20.dp))
+    Box(Modifier.fillMaxWidth().heightIn(min = 152.dp).clip(RoundedCornerShape(20.dp))
         .background(MaterialTheme.colorScheme.secondaryContainer).clickable(onClick = talk)) {
         AsyncImage("file:///android_asset/isle.webp", null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
             alignment = BiasAlignment(0.63f,0f))
         val mist = if (s.gull) Color(0xFFE7F5FF) else Color(0xFFEAF3EB)
         Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to mist, 0.36f to mist.copy(alpha = .90f), 0.76f to mist.copy(alpha = 0f))))
-        Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 19.dp)) {
+        Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 19.dp, vertical = 10.dp)) {
             Text("${today.monthValue}月${today.dayOfMonth}日  ·  星期${"一二三四五六日"[today.dayOfWeek.value - 1]}",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
             Text("今日推荐", color = ink, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, fontSize = 29.sp,
@@ -367,7 +374,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     Surface(Modifier.fillMaxWidth(), shape = shape, color = colors.surface, shadowElevation = 1.dp, border = BorderStroke(0.65.dp, colors.outlineVariant)) {
         Column {
             Column(Modifier.fillMaxWidth().clickable(onClick = open)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(2.04f).background(colors.secondaryContainer)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(COVER_RATIO).background(colors.secondaryContainer)) {
                     val photo = if (w.reason.isEmpty() && w.demo) Demo.items.find { it.id == w.id }?.photo ?: w.photo else w.photo
                     AsyncImage("file:///android_asset/${photo}.jpg",null, Modifier.matchParentSize(),contentScale = ContentScale.Crop)
                     Row(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = .60f))
@@ -420,9 +427,10 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
         val unit = androidx.compose.ui.platform.LocalDensity.current
         val gap = with(unit) { 8.dp.roundToPx() }
         val size = with(unit) { 52.dp.roundToPx() }
-        val actionRow = with(unit) { 60.dp.roundToPx() }
+        val listPadding = with(unit) { 32.dp.roundToPx() }
+        val badge = with(unit) { 54.dp.roundToPx() }
         var safe by remember(dy) { mutableIntStateOf((top * dy).roundToInt()) }
-        LaunchedEffect(scroll, dy, dragging, top) {
+        LaunchedEffect(scroll, dy, dx, dragging, top, left) {
             if (dragging) return@LaunchedEffect
             snapshotFlow {
                 if (scroll.isScrollInProgress) null else {
@@ -430,18 +438,24 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                     layout.visibleItemsInfo.map { item ->
                         val start = item.offset + layout.beforeContentPadding - gap
                         val end = start + item.size
-                        val margin = if (item.key == "@head" || item.key == "@end") item.size else actionRow
-                        (end - margin - gap)..(end + gap)
+                        val full = item.key == "@head" || item.key == "@end"
+                        val cover = if (full) 0 else ((layout.viewportSize.width - listPadding) / COVER_RATIO).roundToInt()
+                        val room = if (left < .5f) (cover - badge).coerceAtLeast(0) else cover
+                        (start + room - gap)..(end + gap)
                     }
                 }
             }.collect { rows ->
-                if (rows != null) safe = PartnerPlacement.top((dy * top).roundToInt(), dy, size, rows)
+                if (rows != null) safe = PartnerPlacement.unobstructed((dy * top).roundToInt(), dy, size, rows)
             }
         }
+        if (safe < 0 && !dragging) return@BoxWithConstraints
         Image(painterResource(if(gull) R.drawable.pet_gull else R.drawable.pet_cat),
             if(gull) "与远航海鸥聊天" else "与守塔猫聊天",
             Modifier.offset { IntOffset((dx * left).roundToInt(), if (dragging) (dy * top).roundToInt() else safe) }
-                .size(52.dp).graphicsLayer { translationY = bob.value }.shadow(5.dp,CircleShape)
+                .size(52.dp).graphicsLayer {
+                    translationY = bob.value
+                    alpha = if (scroll.isScrollInProgress && !dragging) .3f else 1f
+                }.shadow(5.dp,CircleShape)
                 .clip(CircleShape).background(Color.White).pointerInput(dx, dy) {
                     detectDragGestures(onDragStart = { top = safe.toFloat() / dy; dragging = true },
                         onDragCancel = { dragging = false }, onDragEnd = {

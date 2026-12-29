@@ -197,9 +197,16 @@ private fun PreferenceLink(icon: ImageVector, label: String, value: String, onCl
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = colors.primary)
         Spacer(Modifier.width(10.dp))
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(value, Modifier.weight(1.6f), textAlign = TextAlign.End, color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall)
+        if (LocalCompact.current) {
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(label, style = MaterialTheme.typography.bodyMedium)
+                Text(value, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+        } else {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(value, Modifier.weight(1.6f), textAlign = TextAlign.End, color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
+        }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
     }
 }

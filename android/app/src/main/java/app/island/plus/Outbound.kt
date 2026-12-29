@@ -88,7 +88,7 @@ object Outbound {
                 "share" -> return launch(activity, Intent.createChooser(
                     Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), "分享原作"
                 ))
-                "chooser" -> Intent.createChooser(view, "选择其他应用")
+                "chooser" -> Intent.createChooser(view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "选择其他应用")
                 "preview" -> preview(activity, uri) ?: return false
                 "native" -> nativeIntent(activity, uri) ?: return false
                 "auto" -> when {
@@ -108,6 +108,11 @@ object Outbound {
                 }
                 else -> return false
             }
+
+            // An external viewer on our own task obscures Island's card in Recents and
+            // can be removed by singleTask on return. Keep a separate way back when
+            // the user closes the pet or declines overlay permission.
+            if (mode != "chooser") intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
             // Start while the Activity is visible. Opening the work must also work without an overlay.
             if (overlay) {

@@ -5,6 +5,8 @@ import android.app.Instrumentation
 import android.os.Bundle
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /** Side-loaded androidTest only. The dedicated debug package contains no personal data. */
 class PilotRunner : Instrumentation() {
@@ -36,6 +38,28 @@ class PilotRunner : Instrumentation() {
             val fake = "local-fixture-not-a-service-credential"
             runBlocking {
                 when (mode) {
+                    "oversize" -> {
+                        // Model an old version that stored a whole profile in one oversized SQLite row.
+                        IslandDb.get(ctx).clearAllTables()
+                        val longLine = "胶片摄影📷".repeat(156_000)
+                        val huge = demo.copy(messages = listOf(Line(longLine, true)), home = Anchor(data[4].id, 5, 93))
+                        val row = Snapshot("sample-manual", Json.encodeToString(huge))
+                        check(row.payload.toByteArray().size > 2 * 1024 * 1024)
+                        dao.put(listOf(row))
+                        check(dao.readable().single().body == null)
+                        val first = dao.all()
+                        check(LocalFormat.decode(first).profile == huge)
+                        check(dao.readable().all { it.body != null })
+                        check(first.size > 5 && first.all { it.payload.toByteArray().size <= 524288 })
+                        val second = dao.all()
+                        check(second.toSet() == first.toSet() && LocalFormat.decode(second).profile == huge)
+                        IslandDb.get(ctx).clearAllTables()
+                        // Even oversized, unreadable old data must not be overwritten by a default profile.
+                        dao.put(listOf(row.copy(payload = row.payload.dropLast(1))))
+                        check(runCatching { dao.all() }.isFailure)
+                        check(dao.readable().single().body == null)
+                        IslandDb.get(ctx).clearAllTables()
+                    }
                     "feed" -> {
                         // The V4 upgrade check must run before the isolated fixture is reused.
                         val remembered = vault.load()

@@ -235,7 +235,11 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 key = withContext(Dispatchers.IO) { vault.load() }.orEmpty()
                 remembered = key.isNotBlank()
                 hasKey = remembered
-                state = restored
+                // A new explicit system share takes priority over a stale external visit.
+                if (imports.ui != null && restored.profile.relatedReturn != null) {
+                    state = restored.update(restored.profile.copy(relatedReturn = null))
+                    writer.offer(state)
+                } else state = restored
                 restored.profile.relatedReturn?.takeIf { imports.ui == null }?.let { r ->
                     if (r.fromImports) { imports.start(); imports.act(InterestAction.Tab(2)) }
                     related = Related.resume(r)
@@ -363,14 +367,13 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         touched()
         cancel()
         val s = state
-        val p = s.profile
         val destination = anchor.copy(opened = w.id)
         val origin = related
         if (origin != null) {
             if (origin.choosing || origin.items.none { it.id == w.id }) return false
             related = origin.copy(anchor = destination)
-            update(p.copy(relatedReturn = origin.checkpoint(destination)))
-        } else update(if (s.tab == 0) p.copy(home = destination) else p.copy(saved = destination))
+        }
+        change(s.beforeOpen(w, anchor, origin?.checkpoint(destination)))
         return writer.flush(state) && (if (origin != null) related?.items == origin.items else related == null)
     }
 

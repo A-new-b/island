@@ -8,6 +8,35 @@ class ReturnStateTest {
     private val home = Anchor("@head", 0, 137, work.id)
     private val saved = Anchor(work.id, 1, 75, work.id)
 
+    @Test fun otherBookmarkChangesKeepTheVisibleWorkAndOffsetAcrossRestart() {
+        val s = IslandState(bookmarks = listOf(work.bookmark(), Demo.items[2].bookmark())).seeded()
+        val old = s.update(s.profile.copy(saved = saved, savedSearch = "开发"))
+        val plus = old.toggleBookmark(Demo.items[3])
+        val restored = LocalFormat.decode(LocalFormat.encode(plus))
+        assertEquals(saved, restored.profile.saved)
+        assertEquals("开发", restored.profile.savedSearch)
+        assertEquals(2, saved.indexIn(listOf("@head") + restored.bookmarks.map { it.id }))
+        assertEquals(old, restored.toggleBookmark(Demo.items[3]))
+        val removed = old.toggleBookmark(work)
+        assertTrue(removed.profile.saved.opened.isBlank())
+        assertEquals(1, removed.profile.saved.indexIn(listOf("@head", Demo.items[2].id)))
+        assertEquals(Anchor(), removed.toggleBookmark(Demo.items[2]).profile.saved)
+    }
+
+    @Test fun nextRegularVisitConsumesAnEarlierRelatedCheckpoint() {
+        val entry = IslandState().seeded()
+        val details = RelatedReturn(listOf(work), home, "全部", fromImports = true)
+        val related = entry.beforeOpen(work, saved, details)
+        assertEquals(details.copy(anchor = saved), related.profile.relatedReturn)
+        val normal = related.beforeOpen(work, home)
+        val again = LocalFormat.decode(LocalFormat.encode(normal))
+        assertNull(again.profile.relatedReturn)
+        assertEquals(home, again.profile.home)
+        val fromBookmark = related.copy(tab = 1).beforeOpen(work, saved)
+        assertNull(fromBookmark.profile.relatedReturn)
+        assertEquals(saved, fromBookmark.profile.saved)
+    }
+
     @Test fun fullRestoreIncludesTheOpenedWorkAndSearchForBothTabsAndNoOtherProfile() {
         val manual = IslandState().seeded()
         val filtered = manual.profile.copy(home = home, saved = saved, homeSearch = "开发", savedSearch = "博客")

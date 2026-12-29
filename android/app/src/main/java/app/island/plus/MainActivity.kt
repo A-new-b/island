@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.launch
 
+internal val LocalCompact = staticCompositionLocalOf { false }
+
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<IslandViewModel>()
     private var allowed by mutableStateOf(false)
@@ -108,7 +110,12 @@ class MainActivity : ComponentActivity() {
                         !vm.ready -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         else -> {
                             LaunchedEffect(Unit) { vm.onFirstDisplay(restoring) }
-                            IslandScreen(vm)
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                                CompositionLocalProvider(LocalCompact provides (maxWidth.value / scale < 330f)) {
+                                    IslandScreen(vm)
+                                }
+                            }
                         }
                     }
                 }
@@ -173,7 +180,7 @@ class MainActivity : ComponentActivity() {
                     Image(painterResource(R.drawable.island_mark), null, Modifier.size(36.dp))
                     Spacer(Modifier.width(9.dp))
                     Text(listOf("孤岛","收藏","偏好")[s.tab], fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    if (s.tab == 0) Text("ISLAND", Modifier.padding(start = 7.dp, top = 6.dp),
+                    if (s.tab == 0 && !LocalCompact.current) Text("ISLAND", Modifier.padding(start = 7.dp, top = 6.dp),
                         fontSize = 10.sp, letterSpacing = 1.6.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { vm.access = true }) {
