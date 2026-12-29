@@ -53,6 +53,7 @@ fun Conversation(
     onCancel: () -> Unit,
     startSearch: Boolean = false,
     filters: String = "",
+    sourceFilter: String = "全部",
     initialDraft: String = "",
     onSendUnfiltered: (String) -> Boolean = { false },
     conflict: String? = null,
@@ -74,7 +75,11 @@ fun Conversation(
     val limit = if (search) 600 else 1200
     val exhausted = !demo && remaining <= 0
     val local = !search && CardExplanation.recognizes(draft)
-    val allowed = !busy && (!exhausted || local) && draft.isNotBlank() && draft.length <= limit
+    val requested = remember(search, draft) {
+        if (search && draft.length <= 600) RequestedSource.read(draft) else null
+    }
+    val mismatch = !unfiltered && RequestedSource.conflicts(sourceFilter, requested)
+    val allowed = !busy && !mismatch && (!exhausted || local) && draft.isNotBlank() && draft.length <= limit
     val send: () -> Unit = {
         val message = draft.trim()
         if (allowed && message.isNotEmpty()) {
@@ -179,7 +184,7 @@ fun Conversation(
                             )
                         }
                         if (search) {
-                            SearchScope(scope, unfiltered, busy, conflict, onToggle = { ignoreOnce = !ignoreOnce }) {
+                            SearchScope(scope, unfiltered, busy, conflict, requested, mismatch, onToggle = { ignoreOnce = !ignoreOnce }) {
                                 focus.clearFocus()
                                 ignoreOnce = false
                                 onRelax()
@@ -270,12 +275,13 @@ private fun ChatModes(search: Boolean, enabled: Boolean, onChange: (Boolean) -> 
 @Composable
 private fun SearchScope(
     scope: String, ignoreOnce: Boolean, busy: Boolean, conflict: String?,
+    requested: String?, mismatch: Boolean,
     onToggle: () -> Unit, onRelax: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     if (scope.isEmpty()) {
         Text(
-            "范围 · 全部来源、形式和主题",
+            if (requested == null) "范围 · 全部来源、形式和主题" else "本次只找 $requested · 返回时恢复原列表",
             Modifier.padding(vertical = 6.dp), color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
@@ -283,12 +289,18 @@ private fun SearchScope(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(
-                    if (ignoreOnce) "仅这次忽略 · $scope" else "当前筛选 · $scope",
+                    when {
+                        mismatch -> "筛选为 $scope，要求是 $requested"
+                        ignoreOnce && requested != null -> "本次只找 $requested"
+                        ignoreOnce -> "仅这次忽略 · $scope"
+                        requested != null && !scope.contains(requested) -> "本次只找 $requested · $scope"
+                        else -> "当前筛选 · $scope"
+                    },
                     color = colors.primary, style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (ignoreOnce) Text(
-                    "保留明确排除项，原筛选不变",
+                if (ignoreOnce || mismatch) Text(
+                    if (mismatch) "先忽略筛选或修改要求，尚未发送" else "保留明确排除项，原筛选不变",
                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -325,8 +337,8 @@ private fun SearchScope(
 private fun ChatSuggestions(search: Boolean, demo: Boolean, exhausted: Boolean, onPick: (String) -> Unit) {
     val prompts = when {
         exhausted -> listOf("为什么推荐这条？")
-        demo && search -> listOf("手冲咖啡", "AI", "想看摄影，不看编程", "自然", "手作")
-        search -> listOf("夜间街拍，不要导购", "咖啡水温实测", "独立开发者的复盘")
+        demo && search -> listOf("手冲咖啡", "只找 GitHub", "只找 B 站摄影", "AI", "想看摄影，不看编程", "自然", "手作")
+        search -> listOf("只找 B 站街拍实录，不要器材导购", "只找 GitHub 开源阅读器", "咖啡水温实测", "独立开发者的复盘")
         else -> listOf("为什么推荐这条？", "聊聊散步时拍什么", "帮我理理思路")
     }
     Row(

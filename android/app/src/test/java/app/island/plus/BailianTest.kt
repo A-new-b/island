@@ -136,6 +136,25 @@ class BailianTest {
         assertEquals(1, paid)
     }
 
+    @Test fun oneOffPlatformControlsTheSentSiteAndFiltersTheReturnedReferences() = runBlocking {
+        val inputs = listOf(
+            Triple("只找 GitHub 开源阅读器", "github.com", "https://github.com/example/open-reader"),
+            Triple("只找 B 站街拍实录，不要器材导购", "bilibili.com", VIDEO)
+        )
+        for ((text, site, url) in inputs) {
+            val selected = Profile().forQuestion(RequestedSource.read(text), false)
+            server.enqueue(answer("编程|实测|博客文章 [ref_1]\n摄影|实测|项目演示 [ref_2]",
+                hit(1, "https://example.org/post/other"), hit(2, url)))
+            val hits = client.candidates(KEY, text, "", selected.source, emptyList())
+            val shown = Browse.matches(selected, hits, false, text, true).filter(selected::accepts)
+            assertEquals(url, shown.single().url)
+            val options = JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("parameters")
+                .getJSONObject("search_options")
+            assertEquals(site, options.getJSONArray("assigned_site_list").getString(0))
+            assertEquals("全部", selected.resumeList().source)
+        }
+    }
+
     @Test fun referencesAreMatchedByIndexAndDuplicatesAreExcluded() = runBlocking {
         server.enqueue(answer(
             "摄影|外拍记录|通过人物背光练习构图 [ref_4]\n" +

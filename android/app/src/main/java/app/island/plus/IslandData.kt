@@ -77,9 +77,9 @@ data class Profile(
 
     fun permitted(candidates: List<Work>, guard: DemoMatch = DemoMatch(query)): List<Work> {
         val bans = avoid.split('、', '，', ',', '\n', '；').map(String::trim).filter(String::isNotBlank)
+        val blocked = guard.avoidList(bans)
         return candidates.distinctBy { it.id }.filter { w ->
-            w.id !in hidden && !guard.excludes(w) &&
-                bans.none { term -> listOf(w.title, w.style, w.topic).any { it.contains(term, true) } }
+            w.id !in hidden && !guard.excludes(w) && !blocked(w)
         }
     }
 

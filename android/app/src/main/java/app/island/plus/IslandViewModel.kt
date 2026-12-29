@@ -181,7 +181,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // The previous response already contains eligible works. Reuse it without a second network turn.
-        val next = state.profile.searchScope(true)
+        val next = state.profile.forQuestion(RequestedSource.read(choice.query), true)
         val list = Browse.matches(next, choice.choices, state.auto, choice.query, state.real)
         if (list.isEmpty()) {
             conflict = null
@@ -404,6 +404,10 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ask(text: String, search: Boolean, ignoreOnce: Boolean = false): Boolean {
         if (busy || !ready || configuring || text.isBlank()) return false
+        if (search && !ignoreOnce && RequestedSource.conflicts(state.profile.resumeList().source, RequestedSource.read(text))) {
+            notifyUser("指定平台与当前筛选不同，点「忽略一次」再发送")
+            return false
+        }
         if (PrivateText.suspect(text, key)) {
             notifyUser("这段话可能含有 Key，请删去后重试")
             return false
@@ -457,7 +461,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                         fromChat: Boolean = false, ignoreOnce: Boolean = false, prefetch: Boolean = false) {
         if (busy || !ready || configuring) return
         val s = state
-        val p = if (search && fromChat) s.profile.searchScope(ignoreOnce) else s.profile
+        val requested = if (search && fromChat) RequestedSource.read(text) else null
+        val p = if (search && fromChat) s.profile.forQuestion(requested, ignoreOnce) else s.profile
         if (s.real && !hasKey) { if (!daily) access = true;return }
         if (s.real && used >= s.limit) { notifyUser("今天的 AI 次数已用完，可查看缓存或调整上限");return }
         val ticket = ++generation
@@ -500,7 +505,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     Bailian.candidates(token, text, p.preference(s.auto), p.source, history, continuing, charge)
                 } else { delay(180); Demo.items }
                 if (!current()) return@launch
-                val now = if (fromChat) state.profile.searchScope(ignoreOnce) else state.profile
+                val now = if (fromChat) state.profile.forQuestion(requested, ignoreOnce) else state.profile
                 val previousIds = now.feed.mapTo(hashSetOf()) { it.id }
                 val all = Browse.matches(now, candidates, s.auto, effective, s.real)
                 val sorted = all.filter(now::accepts)
@@ -509,7 +514,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 val batch = fresh.take(6)
                 if (batch.isEmpty()) {
                     if (append) update(now.copy(exhausted = true))
-                    if (fromChat && !ignoreOnce && now.filters().isNotBlank() && (all.isNotEmpty() || s.real)) {
+                    if (fromChat && !ignoreOnce && now.relaxable(requested) && (all.isNotEmpty() || s.real)) {
                         conflict = Relaxation(effective, all)
                     }
                     val tip = when {
@@ -541,7 +546,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     is IllegalStateException -> if (e.message?.contains("次数") == true) "今天的 AI 次数已用完" else "请求未能完成，请检查用量设置"
                     else -> "这次没有完成，请稍后再试"
                 }
-                if (fromChat && search && !ignoreOnce && p.filters().isNotBlank() &&
+                if (fromChat && search && !ignoreOnce && p.relaxable(requested) &&
                     e is NoSources) conflict = Relaxation(effective, emptyList())
                 if (fromChat) addReply(message) else notifyUser(message)
             } finally {

@@ -41,7 +41,9 @@ internal object Browse {
 
     fun matches(p: Profile, candidates: List<Work>, auto: Boolean, text: String, live: Boolean): List<Work> {
         val ranked = p.rank(candidates, auto, text)
-        return if (live) ranked else ranked.filter(DemoMatch(text)::matches)
+        if (!live) return ranked.filter(DemoMatch(text)::matches)
+        val requested = RequestedSource.read(text) ?: return ranked
+        return ranked.filter { it.source == requested }
     }
 
     fun display(p: Profile, works: List<Work>, text: String, append: Boolean, live: Boolean,

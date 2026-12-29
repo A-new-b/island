@@ -64,6 +64,10 @@ class DemoMatch(text: String) {
 
     /** Live recommendation guard. Never infer an exclusion from a missing positive match. */
     fun excludes(work: Work): Boolean = bans.any { it.matches(work) }
+    fun avoidList(terms: List<String>): (Work) -> Boolean {
+        val rules = terms.map { Exclusion(it.lowercase()) }
+        return { work -> rules.any { it.matches(work) } }
+    }
 
     /** Only explicit positive text earns the intent bonus, including previously unseen topics. */
     fun boosts(topic: String): Boolean {
@@ -92,6 +96,7 @@ class DemoMatch(text: String) {
             if (source != null && work.source != source) return false
             if (term.isEmpty()) return source != null
             if (formats[term] == work.kind) return true
+            if (term in shoppingExclusions && shoppingGuide(work)) return true
             // Explanations often repeat the user's ban. Never use a generated reason as evidence.
             return mentions(work.topic, term) || mentions(work.style, term) || mentions(work.title, term)
         }
@@ -138,6 +143,18 @@ class DemoMatch(text: String) {
             "微信公众号" to "微信公众号", "公众号" to "微信公众号", "博客" to "博客"
         )
         val formats = mapOf("视频" to "视频", "图文" to "图文", "文章" to "图文", "项目" to "项目")
+        val shoppingExclusions = setOf("器材导购", "相机导购", "镜头导购", "摄影器材导购", "器材推荐", "器材选购")
+        val equipment = listOf("相机", "镜头", "机身", "单反", "微单", "器材")
+        val buying = listOf("导购", "选购", "购机", "购买建议", "值得买", "怎么挑选", "避坑清单", "入手指南",
+            "器材推荐", "相机推荐", "镜头推荐")
+        val choosing = Regex("""(?:相机|镜头|机身|单反|微单|器材)(?:到底|该|应该|要)?怎么选(?:[？?！!，,。 ]|$)""")
+        val noPurchase = Regex("""(?:不含|没有|不带|无|不做|拒绝|避免|不要)(?:任何|商业|纯)?(?:相机|镜头|摄影器材|器材)?(?:导购|选购|推荐)""")
+        fun shoppingGuide(work: Work): Boolean {
+            val fields = listOf(work.topic, work.style, work.title).map { noPurchase.replace(it, " ") }
+            return fields.any { f -> equipment.any { mentions(f, it) } } &&
+                fields.any { f -> buying.any { mentions(f, it) } ||
+                    choosing.findAll(f).any { mentions(f, it.value) } }
+        }
         val biliSpace = Regex("""b\s+站""")
         const val topics = "摄影|编程|生活|自然|手作|创作|(?<![a-z])ai(?![a-z])"
         val punctuation = Regex("""[，,。；;！？!?\n]""")

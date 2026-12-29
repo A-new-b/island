@@ -230,7 +230,8 @@ class MainActivity : ComponentActivity() {
                     { vm.cancel(); vm.chat = false }, vm::swapPet, { text, search -> vm.ask(text, search) },
                     vm::remember,
                     { vm.cancel();vm.update(p.copy(messages = emptyList())) }, vm::cancel,
-                    startSearch = vm.startSearch, filters = p.resumeList().filters(), initialDraft = vm.initialDraft,
+                    startSearch = vm.startSearch, filters = p.resumeList().filters(),
+                    sourceFilter = p.resumeList().source, initialDraft = vm.initialDraft,
                     onSendUnfiltered = { vm.ask(it, search = true, ignoreOnce = true) },
                     conflict = vm.conflict?.label, onRelax = vm::relax)
             }
