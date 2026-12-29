@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>孤岛 + AI · BUILD_LABEL 手机试用卡</title>
+<style>
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:#f4f6ef;color:#13382f;font:16px/1.7 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+main{max-width:1024px;padding:clamp(14px,4vw,42px);margin:auto}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{line-height:1.32;letter-spacing:.01em}
+h1{font-size:clamp(30px,5.4vw,50px);margin:24px 0 16px}
+h2{font-size:clamp(22px,3vw,28px);margin:6px 0 15px}
+h3{font-size:18px}
+p+p,p+ol,ol+p{margin-top:12px}
+strong{color:#035d4a}
+header{position:relative;isolation:isolate;overflow:hidden;background:#103f38;color:#fff;display:grid;grid-template-columns:1.5fr .65fr;gap:20px;align-items:center;padding:clamp(23px,5vw,50px);border-radius:28px}
+header:before{z-index:-1;content:"";position:absolute;inset:0;background:linear-gradient(110deg,#063d36 22%,#114d46ee 49%,#1e5c5333),url('HERO_IMAGE') center/cover}
+header p{max-width:30em;color:#eefbf7}
+.tag,small{letter-spacing:.06em;font-weight:700;font-size:13px;color:#126a53}
+header .tag{color:#d1f5df}
+header .tag:before{content:"";display:inline-block;vertical-align:baseline;width:10px;height:10px;background:#ffb974;border-radius:50%;margin-right:10px}
+nav{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+a,button{border-radius:30px;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;text-decoration:none;font:inherit;font-size:15px;font-weight:650;cursor:pointer;border:none;background:#12624f;color:#fff}
+nav a{color:#0d473d;background:#fff}
+nav a+a{background:#154d45;color:white;border:1px solid #b1ccc2}
+a:hover,button:hover{filter:brightness(.94)}
+a:focus-visible,summary:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #d98944;outline-offset:3px}
+section,details,aside{margin-top:18px;background:#fff;border-radius:22px;border:1px solid #dae4db;padding:clamp(20px,4vw,32px)}
+.tile{display:grid;grid-template-columns:minmax(0,1fr) minmax(155px,26%);gap:28px;align-items:center}
+.panel{background:#eef6f1;border-radius:14px;padding:15px 18px;margin-top:16px}
+ul,ol{padding:0 0 0 1.4em;margin:0}
+li+li{margin-top:9px}
+li::marker{color:#086449;font-weight:700}
+.sub,footer{color:#536a60;font-size:14px}
+.sub{margin-top:12px}
+.device{margin:0;text-align:center}
+.device img{display:block;width:100%;height:auto;max-width:217px;border:5px solid #143832;border-radius:25px;box-shadow:0 9px 20px #14453424;margin:auto}
+.device figcaption{font-size:13px;color:#406659;margin-top:10px}
+header .device img{max-width:204px;border-color:#f9faf6}
+.question{display:flex;gap:16px;align-items:center;justify-content:space-between;background:#eff5f2;border-radius:14px;padding:12px 16px;margin-top:12px;font-weight:600}
+.question span{user-select:all}
+.question button{flex:none;background:white;color:#155d4c;border:1px solid #bad6cb}
+.notes{background:#fff7e7;color:#623f19;border-color:#ecd6a8}
+summary{font-weight:700;color:#0c5848;font-size:18px;cursor:pointer}
+details[open] summary{margin-bottom:15px}
+label{font-weight:600;font-size:14px}
+select,textarea{display:block;border:1px solid #bbd2c7;background:white;border-radius:10px;padding:11px;width:100%;color:#113e35;font:inherit;font-weight:400;margin-top:5px}
+textarea{min-height:154px;resize:vertical;margin:14px 0;line-height:1.5}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+footer{padding:18px 2px}
+output{display:block;font-size:14px;color:#0a5940;margin-top:6px}
+.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:22px}
+code{font-size:14px}
+ @media(max-width:650px){.tile,header,.choices,.gallery{grid-template-columns:1fr}
+.tile{gap:18px}
+header .device{display:none}
+header:before{background-position:75% center}
+.device img{max-width:228px}
+.question{align-items:start;gap:12px}
+.question button{padding:6px 12px}
+nav{gap:8px}
+nav a{padding:9px 12px}
+section,aside,details{border-radius:18px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}
+}
+@media print{.device,nav,button,textarea,.choices,output,footer{display:none}
+header{color:#13382f;background:white}
+header p,header .tag{color:#13382f}
+header:before{background:none}
+.tile,header{display:block}
+section,aside,details{break-inside:avoid}
+}
+.device .enlarge{display:block;padding:0;min-height:0;width:100%;margin:auto;background:transparent;cursor:zoom-in;border-radius:24px}
+.device .enlarge:hover{filter:none}
+.show-home{display:none;margin-top:12px;background:#e6f3ed;color:#145a49}
+#photo{background:#e6eee9;border:0;border-radius:18px;padding:0;width:min(95vw,500px);max-width:100%;max-height:93vh;max-height:93dvh;color:#143d35;overscroll-behavior:contain}
+#photo::backdrop{background:#09201eda}
+#photo header{background:#f4f8f4;border-radius:0;display:flex;gap:12px;justify-content:space-between;position:sticky;top:0;padding:8px 12px;z-index:2;color:#143d35}
+#photo header:before{display:none}
+#photo h3{font-size:15px}
+#photo button{padding:6px 15px;flex-shrink:0}
+#photo img{display:block;width:100%;height:auto;cursor:zoom-out}
+#photo:not([open]){display:none}
+html:has(#photo[open]){overflow:hidden}
+@media(max-width:650px){.enabled .show-home{display:inline-flex}
+#photo{border-radius:12px}
+.question span{min-width:0}
+.choices select{font-size:16px}
+header:after{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(98deg,transparent,#092d2957)}
+#photo header:after{display:none}
+header p{text-shadow:0 1px 5px #0a342f}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div>
+<div class="tag">孤岛 + AI　/　BUILD_LABEL　·　VERSION_NAME</div>
+<h1>先找一条想看的，<br>看完再回到岛上。</h1>
+<p>在 Redmi 上留 15 分钟。只装一份 APK，先试 B 站和 GitHub。即使手边没有百炼 Key，也能完成前两步。</p>
+<nav aria-label="试用步骤"><a href="#go">开始试用</a><a href="#import">带入兴趣</a><a href="#review">反馈</a></nav>
+</div>
+<figure class="device"><img src="SHOT_HOME" width="720" height="1560" alt="BUILD_LABEL 守塔猫主题的发现页，演示首张是 B 站徒步摄影"></figure>
+</header>
+<section id="go">
+<small>01　·　0–3 分钟</small><h2>装好后，先开回岛悬浮窗</h2>
+<ol><li>把 <strong>APK_NAME</strong> 传到手机，用文件管理器打开。已有同签名 V4 就选更新，保留原数据。安装失败请保留原版，记住系统提示。</li>
+<li>打开孤岛，先留在「演示选集」。想切回演示，可点顶部的调节图标，选「本地演示」。</li>
+<li>点底部<strong>偏好 → 回岛悬浮窗</strong>。若系统打开设置，找到「孤岛」，允许显示在其他应用上层，返回后看开关是否显示「已开启」。通知可以跳过。</li></ol>
+<p class="sub">第一次安装看到的选项可能随 HyperOS 版本而变。若系统要求授权安装，仅对你确认的 APK 和当前文件管理器操作。无需打开开发者选项或 USB 调试。</p>
+<button id="show-home" class="show-home" type="button">放大查看首页截图</button>
+</section>
+<section class="tile">
+<div><small>02　·　3–8 分钟</small><h2>从 B 站和 GitHub 各回来一次</h2>
+<p>点<strong>发现</strong>。全新安装且没刷新时，第一张是「徒步阿尔卑斯山，寻找光与构图」，第四张是「用 Kotlin 和 Compose 构建一款资讯应用」。已有列表可以试「筛选 → 来源」分别选 B 站、GitHub。</p>
+<p>点卡片进入原作。看清是作品详情、首页、登录页还是网页，再点屏幕边上的小伙伴。回到岛上时，留意邻卡和筛选有没有变。</p>
+<div class="panel"><strong>没有直达时</strong><br>点卡片的「…」，换一种方式打开。可以复制 BV 号或仓库名，到原 App 搜索，也可以预览原文。若没看到浮窗或点了没反应，从最近任务选孤岛。HyperOS 若另有「后台弹出界面」限制，可以在孤岛的系统权限页查看。</div>
+<p class="sub">回岛后悬浮窗会收起。外出期间可拖动贴边或点叉关闭，最长保留约两小时。岛内伙伴负责聊天。</p></div>
+<figure class="device"><img loading="lazy" src="SHOT_FALLBACK" width="720" height="1560" alt="换种方式打开菜单，含复制 BV 号和预览原文"><figcaption>模拟器未装 B 站时的备用选项</figcaption></figure>
+</section>
+<section>
+<small>03　·　8–13 分钟　/　可选</small><h2>给 AI 出两道真题</h2>
+<p>在「发现」点<strong>设置 AI</strong>，只在手机上填写自己的北京地域百炼 Key。保持自动推荐关闭，点「启用百炼」。点灯塔上的「找作品」逐题发送，先看首批，不必反复刷新。</p>
+<div class="question"><span>只找 B 站街拍实录，不要器材导购</span><button type="button" data-copy="prompt" aria-label="复制 B 站真题">复制</button></div>
+<div class="question"><span>只找 GitHub 开源阅读器，想看适合 Android 的项目</span><button type="button" data-copy="prompt" aria-label="复制 GitHub 真题">复制</button></div>
+<output id="copy-status" role="status"></output>
+<p class="sub">点放大镜只搜当前列表。查找和筛选冲突时可以「忽略一次」，返回后恢复原列表。免 Key 演示的作品与回复为固定样例，不能用来判断真实推荐质量。</p>
+</section>
+<aside class="notes"><h3>Key 不用发给我</h3><p>默认只在本次应用进程内使用，也可以勾选「在本机加密记住 Key」。两档合计每天默认 30 次，可自调。已发出的请求即使取消也可能计次，实际费用看百炼账单。自动推荐默认关，打开后每天首次推荐和接近底部时的预取也会使用次数。</p></aside>
+<section id="import">
+<small>日常使用　/　不用一次试完</small><h2>把别处收藏的爱好带进来</h2>
+<ol>
+<li>从 B 站点「分享 → 孤岛」。没有这个选项时，进<strong>收藏 → 导入兴趣</strong>，粘贴链接、BV 号或多行标题。也可以从「偏好」进去。只有编号的话，自己补两三个兴趣词就好。</li>
+<li>也可以在「GitHub」页只填公开用户名，点「读取公开 Star」。无需账号密码或令牌。每次主动读取一页，最多三页。</li>
+<li>预览时，点「批量选词」取消临时工作资料对应的词，或逐条修改。确认后只影响<strong>真实自动学习档</strong>的新推荐。保存和撤销不用 AI 次数。在「已导入」里可整批撤销。</li>
+<li>你主动点「找相似」，确认主题和范围后，才开始查找。默认跨平台，也可以限定同平台。真实查找会使用该条的主题、清洗后的标题和必要用途摘要。普通推荐只会从这批资料提取确认过的兴趣词。</li>
+</ol>
+<details><summary>看三张实际界面，点图可放大</summary>
+<div class="gallery">
+<figure class="device"><img loading="lazy" src="SHOT_IMPORT" width="720" height="1560" alt="在导入兴趣页粘贴三行公开样例"><figcaption>每行一条，先预览</figcaption></figure>
+<figure class="device"><img loading="lazy" src="SHOT_BATCH" width="720" height="1560" alt="批量选择兴趣词，去掉 Kotlin"><figcaption>这次只留下摄影与 AI</figcaption></figure>
+<figure class="device"><img loading="lazy" src="SHOT_SIMILAR" width="720" height="1560" alt="相似作品的范围和主题选择窗口"><figcaption>确认范围后再找相似</figcaption></figure>
+</div></details>
+</section>
+<details><summary>伙伴、档案与位置怎么用</summary>
+<p>点「自己掌舵」切换到「自动学习」。两套推荐、聊天和浏览位置各自保存，收藏共用。换成远航海鸥或守塔猫时，当前档案的对话跟着保留。</p>
+<p>在列表中向下滑后，点底栏当前页的向上箭头回顶部，再点向下箭头回到刚才的位置。看完外面的作品，点浮窗会直接回到原卡。</p>
+<p>闲聊用「新话题」开头可跳过旧对话。如果想让伙伴参考记住的事，用「按我的偏好」开头。找作品时会参考当前偏好和近期主动记忆。</p>
+</details>
+<details><summary>用上一周，只需回想三件事</summary>
+<p>你自然打开过几天？有没有少切几次应用、少翻几次收藏夹？有没有两次从导入兴趣发现想点开的作品？不需要每天打卡。遇到一次位置丢失就值得告诉我。</p>
+<p>真实自动档有了作品后，可以打开「偏好 → 学习记录 → 对比兴趣排序」。两组使用同样的本地作品，你选完才会揭晓哪组参考了导入兴趣。它不联网、不改推荐，也不保存你的选择。</p>
+</details>
+<section id="review">
+<small>04　·　13–15 分钟</small><h2>告诉我最卡的一步就好</h2>
+<p>下边只拼一段可复制的文字。这张卡不联网、不保存、不自动发送，也不要求填账号或 Key。</p>
+<div class="choices">
+<label>B 站打开到了哪里<select id="bili" autocomplete="off"><option>还没试</option><option>原 App 作品页</option><option>可读的网页</option><option>首页或登录页</option><option>打不开</option></select></label>
+<label>GitHub 打开到了哪里<select id="github" autocomplete="off"><option>还没试</option><option>原 App 仓库页</option><option>可读的网页</option><option>首页或登录页</option><option>打不开</option></select></label>
+<label>回到原卡片了吗<select id="back" autocomplete="off"><option>还没试</option><option>两次都回到原位置</option><option>只有一次成功</option><option>没看到浮窗</option><option>看到了但点不回</option><option>回来换了卡片或筛选</option><option>最近任务能切回来</option></select></label>
+<label>真实推荐有几题值得打开<select id="matches" autocomplete="off"><option>还没试</option><option>两题都有</option><option>只有街拍</option><option>只有阅读器</option><option>两题都没有</option><option>请求未完成</option></select></label>
+</div>
+<textarea aria-label="可复制的反馈文字" id="feedback" readonly>BUILD_LABEL · Redmi Note 11 / HyperOS。B 站还没试，GitHub 还没试。</textarea>
+<button type="button" id="copy-feedback">复制反馈</button><output id="feedback-status" role="status"></output>
+</section>
+<footer>孤岛 + AI · BUILD_LABEL · 个人试用　／　截图来自专用 Android 模拟器。首次试用不代替真机 20 次往返或正式推荐盲测。<br>安装包 SHA-256　<code>APK_HASH</code></footer>
+</main>
+<dialog id="photo" aria-labelledby="photo-title"><header><h3 id="photo-title">孤岛界面</h3><button type="button" id="close-photo">关闭</button></header></dialog>
+<script>
+const byId = id => document.getElementById(id)
+function fitMessage(){
+ const box = byId('feedback')
+ box.style.height = 'auto'
+ box.style.height = Math.max(154, box.scrollHeight + 4) + 'px'
+}
+window.addEventListener('resize', fitMessage)
+function message(){
+ const field = id => byId(id).value
+ byId('feedback').value = 'BUILD_LABEL · Redmi Note 11 / HyperOS\nB 站 · ' + field('bili') + '\nGitHub · ' + field('github') + '\n回岛 · ' + field('back') + '\n真实推荐 · ' + field('matches')
+ fitMessage()
+ byId('feedback-status').textContent = ''
+}
+async function copyText(node, status){
+ const value = node.value || node.textContent
+ try{
+   await navigator.clipboard.writeText(value)
+   byId(status).textContent = '已复制，可以粘贴了。'
+ }catch{
+   if(node.select){node.focus();node.select()}
+   else {const range=document.createRange(); range.selectNodeContents(node);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range)}
+   byId(status).textContent = '文字已选中，可长按或用 Ctrl+C 复制。'
+ }
+}
+document.querySelectorAll('select').forEach(node=>node.addEventListener('change',message))
+document.querySelectorAll('[data-copy]').forEach(node=>node.addEventListener('click',()=>copyText(node.previousElementSibling,'copy-status')))
+byId('copy-feedback').addEventListener('click',()=>copyText(byId('feedback'),'feedback-status'))
+message()
+const photo = byId('photo')
+if(typeof photo.showModal === 'function'){
+ const showImage = n=>{
+  const view=n.cloneNode(false)
+  view.loading='eager'
+  byId('photo-title').textContent = n.closest('figure').querySelector('figcaption')?.textContent || '发现页 · 免 Key 演示'
+  photo.querySelector('img')?.remove()
+  photo.append(view)
+  photo.showModal()
+  photo.scrollTop=0
+ }
+ document.body.classList.add('enabled')
+ document.querySelectorAll('.device img').forEach(n=>{
+  const btn=document.createElement('button')
+  btn.type='button'
+  btn.className='enlarge'
+  btn.setAttribute('aria-haspopup','dialog')
+  btn.setAttribute('aria-label','放大查看'+n.alt)
+  n.before(btn)
+  btn.append(n)
+  btn.addEventListener('click',()=>showImage(n))
+ })
+ byId('show-home').addEventListener('click',()=>showImage(document.querySelector('.device img')))
+ const closeImage=()=>{photo.close();photo.querySelector('img')?.remove()}
+ byId('close-photo').addEventListener('click',closeImage)
+ photo.addEventListener('click',e=>{if(e.target===photo || e.target.tagName==='IMG')closeImage()})
+ photo.addEventListener('close',()=>{if(!photo.open)photo.querySelector('img')?.remove()})
+}
+</script>
+</body>
+</html>
