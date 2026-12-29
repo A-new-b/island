@@ -33,7 +33,7 @@ $out = New-Item -ItemType Directory -Path (Join-Path $results ('guide-' + (Get-D
 
 ## 离线设备回归
 
-使用 Python 3.11 及标准库。以下五条自检只使用本机代码和合成数据，不访问 ADB。
+使用 Python 3.11 及标准库。以下六条自检只使用本机代码和合成数据，不访问 ADB。
 
 ```powershell
 $python = 'E:\mini\python.exe'
@@ -41,10 +41,11 @@ $python = 'E:\mini\python.exe'
 & $python -B -X utf8 .\android\qa\verify_sources.py
 & $python -B -X utf8 .\android\qa\verify_navigation.py
 & $python -B -X utf8 .\android\qa\verify_journeys.py
+& $python -B -X utf8 .\android\qa\verify_rotation.py
 & $python -B -X utf8 .\android\qa\fixtures\probe.py
 ```
 
-带 `--run` 才操作设备。目标是无私人数据的专用 `Island_AOSP35`、`emulator-5576`、AOSP 35、竖屏 720 × 1560、300 dpi、默认字号。四个界面检查脚本使用固定 SDK 目录下的 ADB，每次点击前重查 AVD 名称。它们不安装、不清空应用、不改权限或网络，要求飞行模式开启且 Wi-Fi 关闭。完成后自行把专用机网络恢复至测试前状态。旧 `verify-emulator-return.ps1` 仅保留作 V4 历史说明。
+带 `--run` 才操作设备。目标是无私人数据的专用 `Island_AOSP35`、`emulator-5576`、AOSP 35、竖屏 720 × 1560、300 dpi、默认字号。五个界面检查脚本使用固定 SDK 目录下的 ADB，每次点击前重查 AVD 名称。它们不安装、不清空应用、不改权限或网络，要求飞行模式开启且 Wi-Fi 关闭。旋转测试会临时改变专用虚拟机朝向并在结束后还原。完成后自行把专用机网络恢复至测试前状态。旧 `verify-emulator-return.ps1` 仅保留作 V4 历史说明。
 
 1. 安装刚核验的试用包，进入演示选集的自己掌舵档。保留默认列表，清除查询、临时查找和筛选，无隐藏作品。手工允许「回岛悬浮窗」，回到发现页顶部。此镜像未装六源客户端，只有 WebView Browser Tester。
 2. 为了复现回访旧页面的问题，先在没有浏览器任务的专用虚拟机上以 B 站摄影作为第一次外跳。用 `--reopen` 从同一条 B 站作品跳到博客再回访 B 站。每次都检查浏览器地址。若已有其他页面作为浏览任务起点，可能无法暴露老版本的问题。无需改变真实设备或清除浏览器数据。
@@ -91,6 +92,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Incomplete, duplicated or mismatched journeys'
 ```
 
 脚本按当前工作树的 Demo.kt 核对 23 个已知地址，需用与试用包一致的演示清单。以上为四组独立的离线复测。长时间停留只检查前台页面和伙伴状态，不含视频播放、第三方 App、锁屏或真实推荐。
+
+## 外出时转屏
+
+仍在「博客 · 生活」的读书卡顶部。只在专用机处于正常竖屏、自动旋转开启、默认方向为 0 时执行。第一条在外部浏览器横屏后先转回竖屏，再点伙伴。第二条在横屏直接点伙伴。要求能读到所选标题，旋转后浮窗仍在屏内，恢复原方向后回到原视口。脚本用 `finally` 恢复方向，若强行终止进程应单独核对专用设备的方向设置。
+
+```powershell
+& $python -B -X utf8 .\android\qa\verify_rotation.py --run | Tee-Object -FilePath "$reports\rotate-portrait.jsonl"
+if ($LASTEXITCODE -ne 0) { throw 'Inspect the portrait return first' }
+& $python -B -X utf8 .\android\qa\verify_rotation.py --run --landscape | Tee-Object -FilePath "$reports\rotate-landscape.jsonl"
+if ($LASTEXITCODE -ne 0) { throw 'Inspect the landscape return' }
+```
 
 ## 独立测试包和旧版升级
 
