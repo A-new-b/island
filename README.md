@@ -24,4 +24,6 @@
 
 [查看需求与整体框架 →](docs/requirements.md)
 
+[Android 首版开发计划与验收标准 →](project-memory/phases/android-mvp/stage-01-preparation.md)
+
 **正在开发**
