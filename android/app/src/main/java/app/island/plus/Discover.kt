@@ -3,11 +3,13 @@ package app.island.plus
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -18,6 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.*
@@ -156,7 +162,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 }
             }
         }
-        if (!s.quiet) CompanionButton(s.gull, vm.busy, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 14.dp), talk)
+        if (!s.quiet) CompanionButton(s.gull, vm.busy, talk)
     }
     if (filter) {
         val topics = (listOf("全部","摄影","编程","生活","自然","手作","AI") + (if (s.real) p.feed else Demo.items)
@@ -248,7 +254,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                     AsyncImage("file:///android_asset/${w.photo}.jpg",null, Modifier.matchParentSize(),contentScale = ContentScale.Crop)
                     Row(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = .60f))
                         .padding(horizontal = 10.dp, vertical = 4.dp),verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (w.kind == "视频") Icons.Outlined.PlayArrow else Icons.Outlined.Article, null, Modifier.size(15.dp), tint = Color.White)
+                        Icon(if (w.kind == "视频") Icons.Outlined.PlayArrow else Icons.AutoMirrored.Outlined.Article, null, Modifier.size(15.dp), tint = Color.White)
                         Text(" ${w.kind}",fontSize = 12.sp, color = Color.White)
                     }
                 }
@@ -278,14 +284,27 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
 }
 
-@Composable private fun CompanionButton(gull: Boolean, busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
+@Composable private fun CompanionButton(gull: Boolean, busy: Boolean, onClick: () -> Unit) {
     val bob = remember { Animatable(0f) }
     LaunchedEffect(busy, gull) {
         bob.animateTo(if (busy) -9f else -4f, tween(240))
         bob.animateTo(0f, tween(240))
     }
-    Image(painterResource(if(gull) R.drawable.pet_gull else R.drawable.pet_cat),
-        if(gull) "与远航海鸥聊天" else "与守塔猫聊天",
-        modifier.size(56.dp).graphicsLayer { translationY = bob.value }.shadow(6.dp,CircleShape)
-            .clip(CircleShape).background(Color.White).clickable(onClick = onClick).padding(2.dp))
+    var left by rememberSaveable { mutableFloatStateOf(1f) }
+    var top by rememberSaveable { mutableFloatStateOf(.61f) }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)) {
+        val dx = (constraints.maxWidth - with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.roundToPx() }).coerceAtLeast(1)
+        val dy = (constraints.maxHeight - with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.roundToPx() }).coerceAtLeast(1)
+        Image(painterResource(if(gull) R.drawable.pet_gull else R.drawable.pet_cat),
+            if(gull) "与远航海鸥聊天" else "与守塔猫聊天",
+            Modifier.offset { IntOffset((dx * left).roundToInt(), (dy * top).roundToInt()) }
+                .size(52.dp).graphicsLayer { translationY = bob.value }.shadow(5.dp,CircleShape)
+                .clip(CircleShape).background(Color.White).pointerInput(dx, dy) {
+                    detectDragGestures(onDragEnd = { left = if (left < .5f) 0f else 1f }) { change, distance ->
+                        change.consume()
+                        left = (left + distance.x / dx).coerceIn(0f, 1f)
+                        top = (top + distance.y / dy).coerceIn(0f, 1f)
+                    }
+                }.clickable(onClick = onClick).padding(2.dp))
+    }
 }

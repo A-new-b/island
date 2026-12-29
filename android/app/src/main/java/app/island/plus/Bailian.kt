@@ -191,7 +191,7 @@ internal open class BailianClient(private val endpoint: HttpUrl, timeoutMillis: 
     private fun works(answer: String, hits: JSONArray, source: String, token: String): List<Work> {
         // An index shared by two hits cannot unambiguously identify either work.
         val byIndex = (0 until hits.length()).mapNotNull(hits::optJSONObject)
-            .groupBy { it.opt("index").toString() }
+            .groupBy { it.opt("index")?.toString().orEmpty() }
         val seen = mutableSetOf<String>()
         val result = mutableListOf<Work>()
         for (line in answer.lineSequence()) {
