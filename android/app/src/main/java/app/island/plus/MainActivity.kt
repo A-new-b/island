@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.launch
 
 internal val LocalCompact = staticCompositionLocalOf { false }
+internal val LocalWideCards = staticCompositionLocalOf { false }
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<IslandViewModel>()
@@ -112,7 +113,11 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(Unit) { vm.onFirstDisplay(restoring) }
                             BoxWithConstraints(Modifier.fillMaxSize()) {
                                 val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                                CompositionLocalProvider(LocalCompact provides (maxWidth.value / scale < 330f)) {
+                                val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                                    android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                                val wide = landscape && maxWidth >= 480.dp && maxHeight <= 520.dp
+                                CompositionLocalProvider(LocalCompact provides (maxWidth.value / scale < 330f),
+                                    LocalWideCards provides wide) {
                                     IslandScreen(vm)
                                 }
                             }
@@ -187,7 +192,10 @@ class MainActivity : ComponentActivity() {
                         Icon(Icons.Outlined.Tune, "AI 设置与用量", Modifier.size(22.dp))
                     }
                     FilledTonalButton(onClick = ::talk, contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) {
-                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                        if (LocalWideCards.current && !s.quiet) {
+                            Image(painterResource(if (s.gull) R.drawable.pet_gull else R.drawable.pet_cat),
+                                null, Modifier.size(26.dp))
+                        } else Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
                         Text("聊一聊", fontSize = 13.sp)
                     }
@@ -218,7 +226,8 @@ class MainActivity : ComponentActivity() {
                     var back by remember(s.slot, s.tab, items.firstOrNull()?.id, p.query, p.filters(), p.homeSearch, p.savedSearch) {
                         mutableStateOf<Anchor?>(null)
                     }
-                    val lower = anchor.index > 0 || anchor.offset > 0
+                    val lower = anchor.index > 0 || anchor.offset > 0 ||
+                        (anchor.wide != LocalWideCards.current && anchor.opened.isNotBlank())
                     LaunchedEffect(lower, items, p.hidden) {
                         if (lower || back?.canReturnTo(items, if (s.tab == 0) p.hidden.keys else emptySet()) == false) back = null
                     }

@@ -42,6 +42,13 @@ private const val COVER_RATIO = 2.04f
 private val platforms = listOf("全部", "B站", "小红书", "微信公众号", "YouTube", "GitHub", "博客")
 private val formats = listOf("全部", "视频", "图文", "项目")
 
+@Composable
+internal fun rememberCardScroll(anchor: Anchor, keys: List<String>, wide: Boolean): LazyListState = key(wide) {
+    // A saved LazyListState from the other layout can override a corrected initial index.
+    val start = anchor.inLayout(keys, wide)
+    rememberLazyListState(start.index, start.offset)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit, alternatives: (Work, Anchor) -> Unit) {
@@ -64,8 +71,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     val anchor = if (saved) p.saved else p.home
     val keys = remember(list) { listOf("@head") + list.map { it.id } }
-    val start = anchor.indexIn(keys)
-    val scroll = rememberLazyListState(start, anchor.offset.coerceAtLeast(0))
+    val wide = LocalWideCards.current
+    val scroll = rememberCardScroll(anchor, keys, wide)
     val latestKeys by rememberUpdatedState(keys)
     // Freeze the most visible card when chat opens, even if the keyboard resizes the list.
     LaunchedEffect(scroll, list) {
@@ -92,7 +99,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     fun position(): Anchor {
         val i = scroll.firstVisibleItemIndex.coerceIn(latestKeys.indices)
-        return Anchor(latestKeys[i], i, scroll.firstVisibleItemScrollOffset)
+        return Anchor(latestKeys[i], i, scroll.firstVisibleItemScrollOffset, wide = wide)
     }
     // Changing the data set or returning to a restored position must not itself fetch anything.
     LaunchedEffect(scroll) {
@@ -284,7 +291,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 }
             }
         }
-        if (!s.quiet) CompanionButton(s.gull, vm.busy, scroll, talk)
+        if (!s.quiet && !wide) CompanionButton(s.gull, vm.busy, scroll, talk)
     }
     if (filter) {
         val topics = (listOf("全部","摄影","编程","生活","自然","手作","AI") + (if (s.real) p.feed else Demo.items)
@@ -311,7 +318,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     selected?.let { w ->
         ModalBottomSheet(onDismissRequest = { selected = null }, containerColor = color.surface) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Text(w.title, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { selected = null; alternatives(w,position()) }) { Text("换种方式打开 · 预览、复制或分享") }
@@ -350,23 +358,64 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
 @Composable private fun Hero(s: IslandState, talk: () -> Unit) {
     val today = LocalDate.now()
     val ink = MaterialTheme.colorScheme.onSurface
-    Box(Modifier.fillMaxWidth().heightIn(min = 152.dp).clip(RoundedCornerShape(20.dp))
+    val wide = LocalWideCards.current
+    Box(Modifier.fillMaxWidth().heightIn(min = if (wide) 64.dp else 152.dp).clip(RoundedCornerShape(20.dp))
         .background(MaterialTheme.colorScheme.secondaryContainer).clickable(onClick = talk)) {
         AsyncImage("file:///android_asset/isle.webp", null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
             alignment = BiasAlignment(0.63f,0f))
         val mist = if (s.gull) Color(0xFFE7F5FF) else Color(0xFFEAF3EB)
         Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to mist, 0.36f to mist.copy(alpha = .90f), 0.76f to mist.copy(alpha = 0f))))
-        Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 19.dp, vertical = 10.dp)) {
-            Text("${today.monthValue}月${today.dayOfMonth}日  ·  星期${"一二三四五六日"[today.dayOfWeek.value - 1]}",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
-            Text("今日推荐", color = ink, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, fontSize = 29.sp,
-                letterSpacing = 1.2.sp, modifier = Modifier.padding(vertical = 5.dp))
-            Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                .padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp), tint = Color.White)
-                Text("  找作品", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+        val label = "${today.monthValue}月${today.dayOfMonth}日  ·  星期${"一二三四五六日"[today.dayOfWeek.value - 1]}"
+        val inset = Modifier.align(Alignment.CenterStart).padding(horizontal = 19.dp, vertical = 10.dp)
+        if (wide) {
+            Row(inset, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text("今日推荐", color = ink, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, fontSize = 21.sp)
+                FindAction()
+            }
+        } else {
+            Column(inset) {
+                Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                Text("今日推荐", color = ink, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, fontSize = 29.sp,
+                    letterSpacing = 1.2.sp, modifier = Modifier.padding(vertical = 5.dp))
+                FindAction()
             }
         }
+    }
+}
+
+@Composable private fun FindAction() {
+    Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+        .padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp), tint = Color.White)
+        Text("  找作品", fontSize = 14.sp, color = Color.White)
+    }
+}
+
+@Composable private fun WorkArt(w: Work, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.background(colors.secondaryContainer)) {
+        val photo = if (w.reason.isEmpty() && w.demo) Demo.items.find { it.id == w.id }?.photo ?: w.photo else w.photo
+        AsyncImage("file:///android_asset/${photo}.jpg",null, Modifier.matchParentSize(),contentScale = ContentScale.Crop)
+        Row(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = .60f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (w.kind == "视频") Icons.Outlined.PlayArrow else Icons.AutoMirrored.Outlined.Article, null, Modifier.size(15.dp), tint = Color.White)
+            Text(" ${w.kind}",fontSize = 12.sp, color = Color.White)
+        }
+    }
+}
+
+@Composable private fun WorkSummary(w: Work, sourceColor: Color, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(w.source,color = sourceColor, fontSize = 13.sp,fontWeight=FontWeight.SemiBold)
+            if (w.topic.isNotEmpty()) Text("  ·  ${w.topic}", color = colors.onSurfaceVariant, fontSize = 13.sp)
+            Spacer(Modifier.weight(1f))
+            Text(if (w.demo) "选集" else "AI 探索", color = colors.onSurfaceVariant, fontSize = 11.sp)
+        }
+        Text(w.title,Modifier.padding(top=7.dp),fontSize=18.sp,lineHeight=26.sp,fontWeight=FontWeight.Bold,maxLines=3,overflow=TextOverflow.Ellipsis)
+        if (w.reason.isNotBlank()) Text(w.reason,Modifier.padding(top=5.dp),fontSize=14.sp,lineHeight=22.sp,
+            maxLines=3,overflow=TextOverflow.Ellipsis,color=colors.onSurfaceVariant)
     }
 }
 
@@ -382,26 +431,15 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     Surface(Modifier.fillMaxWidth(), shape = shape, color = colors.surface, shadowElevation = 1.dp, border = BorderStroke(0.65.dp, colors.outlineVariant)) {
         Column {
-            Column(Modifier.fillMaxWidth().clickable(onClick = open)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(COVER_RATIO).background(colors.secondaryContainer)) {
-                    val photo = if (w.reason.isEmpty() && w.demo) Demo.items.find { it.id == w.id }?.photo ?: w.photo else w.photo
-                    AsyncImage("file:///android_asset/${photo}.jpg",null, Modifier.matchParentSize(),contentScale = ContentScale.Crop)
-                    Row(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = .60f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (w.kind == "视频") Icons.Outlined.PlayArrow else Icons.AutoMirrored.Outlined.Article, null, Modifier.size(15.dp), tint = Color.White)
-                        Text(" ${w.kind}",fontSize = 12.sp, color = Color.White)
-                    }
+            if (LocalWideCards.current) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable(onClick = open)) {
+                    WorkArt(w, Modifier.fillMaxWidth(.33f).fillMaxHeight())
+                    WorkSummary(w, sourceColor, Modifier.weight(1f).heightIn(min = 112.dp))
                 }
-                Column(Modifier.padding(start=16.dp,end=16.dp,top=14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(w.source,color = sourceColor, fontSize = 13.sp,fontWeight=FontWeight.SemiBold)
-                        if (w.topic.isNotEmpty()) Text("  ·  ${w.topic}", color = colors.onSurfaceVariant, fontSize = 13.sp)
-                        Spacer(Modifier.weight(1f))
-                        Text(if (w.demo) "选集" else "AI 探索", color = colors.onSurfaceVariant, fontSize = 11.sp)
-                    }
-                    Text(w.title,Modifier.padding(top=7.dp),fontSize=18.sp,lineHeight=26.sp,fontWeight=FontWeight.Bold,maxLines=3,overflow=TextOverflow.Ellipsis)
-                    if (w.reason.isNotBlank()) Text(w.reason,Modifier.padding(top=5.dp),fontSize=14.sp,lineHeight=22.sp,
-                        maxLines=3,overflow=TextOverflow.Ellipsis,color=colors.onSurfaceVariant)
+            } else {
+                Column(Modifier.fillMaxWidth().clickable(onClick = open)) {
+                    WorkArt(w, Modifier.fillMaxWidth().aspectRatio(COVER_RATIO))
+                    WorkSummary(w, sourceColor)
                 }
             }
             Row(Modifier.fillMaxWidth().padding(start=8.dp,end=6.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically) {

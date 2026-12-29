@@ -44,10 +44,11 @@ internal fun RelatedScreen(vm: IslandViewModel, ui: RelatedUi, open: (Work, Anch
                     RelatedScope(vm, ui, ui.seed)
                 } else {
                     val keys = remember(ui.items) { listOf("@lead") + ui.items.map { it.id } }
-                    val scroll = rememberLazyListState(ui.anchor.indexIn(keys), ui.anchor.offset.coerceAtLeast(0))
+                    val wide = LocalWideCards.current
+                    val scroll = rememberCardScroll(ui.anchor, keys, wide)
                     fun position(): Anchor {
                         val i = scroll.firstVisibleItemIndex.coerceIn(keys.indices)
-                        return Anchor(keys[i], i, scroll.firstVisibleItemScrollOffset)
+                        return Anchor(keys[i], i, scroll.firstVisibleItemScrollOffset, wide = wide)
                     }
                     LaunchedEffect(scroll) {
                         val target = keys.indexOf(ui.anchor.opened)
@@ -55,7 +56,14 @@ internal fun RelatedScreen(vm: IslandViewModel, ui: RelatedUi, open: (Work, Anch
                             val visible = snapshotFlow { scroll.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
                             if (visible.none { it.key == ui.anchor.opened }) scroll.scrollToItem(target)
                         }
-                        snapshotFlow { scroll.isScrollInProgress }.collect { if (!it) vm.relatedAnchor(position()) }
+                        var moved = false
+                        snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
+                            if (moving) moved = true
+                            else if (moved) {
+                                moved = false
+                                vm.relatedAnchor(position())
+                            }
+                        }
                     }
                     var why by remember { mutableStateOf<Work?>(null) }
                     LazyColumn(state = scroll, modifier = Modifier.fillMaxSize(),

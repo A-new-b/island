@@ -18,8 +18,21 @@ data class Work(
 
 @Serializable data class Line(val text: String, val mine: Boolean, val gull: Boolean = false,
                               val local: Boolean = false, val scope: String = "")
-@Serializable data class Anchor(val key: String = "", val index: Int = 0, val offset: Int = 0, val opened: String = "") {
+@Serializable data class Anchor(
+    val key: String = "", val index: Int = 0, val offset: Int = 0, val opened: String = "",
+    val wide: Boolean = false
+) {
     fun indexIn(keys: List<String>) = keys.indexOf(key).takeIf { it >= 0 } ?: index.coerceIn(keys.indices)
+
+    // Pixel offsets are only meaningful within the same card layout. Until the
+    // next user scroll, preserve the original position for a rotation back.
+    fun inLayout(keys: List<String>, wide: Boolean): Anchor {
+        val changed = this.wide != wide
+        val target = if (changed && opened.isNotBlank()) keys.indexOf(opened) else -1
+        val i = if (target > 0) target else indexIn(keys)
+        return Anchor(keys[i], i, if (changed) 0 else offset.coerceAtLeast(0),
+            if (changed && target < 1) "" else opened, wide)
+    }
 }
 @Serializable data class Signal(val topic: String, val kind: String, val weight: Int, val work: String = "")
 
