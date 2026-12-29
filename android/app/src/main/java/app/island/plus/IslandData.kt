@@ -17,7 +17,7 @@ data class Work(
     fun bookmark() = copy(reason = "", topic = "", style = "", photo = "lake")
 }
 
-@Serializable data class Line(val text: String, val mine: Boolean, val gull: Boolean = false)
+@Serializable data class Line(val text: String, val mine: Boolean, val gull: Boolean = false, val local: Boolean = false)
 @Serializable data class Anchor(val key: String = "", val index: Int = 0, val offset: Int = 0, val opened: String = "") {
     fun indexIn(keys: List<String>) = keys.indexOf(key).takeIf { it >= 0 } ?: index.coerceIn(keys.indices)
 }
@@ -93,6 +93,19 @@ data class IslandState(
     val slot: String get() = (if (real) "live" else "sample") + (if (auto) "-learn" else "-manual")
     val profile: Profile get() = profiles[slot] ?: Profile()
     fun update(p: Profile) = copy(profiles = profiles + (slot to p))
+    fun afterLaunch(work: Work, success: Boolean, chooser: Boolean = false): IslandState {
+        val p = profile
+        if (tab !in 0..1) return this
+        val anchor = if (tab == 0) p.home else p.saved
+        if (anchor.opened != work.id) return this
+        if (!success) {
+            val clean = anchor.copy(opened = "")
+            return update(if (tab == 0) p.copy(home = clean) else p.copy(saved = clean))
+        }
+        if (chooser || tab == 1 || work.demo == real) return this
+        val seen = (p.seen + work.id).toList().takeLast(300).toSet()
+        return update(p.copy(seen = seen).note(auto, Signal(work.topic, "点开", 1, work.id)))
+    }
     fun seeded(): IslandState = if (real || slot in profiles) this else
         update(Profile(feed = Demo.items.take(6), batch = 1))
     fun toggleBookmark(work: Work): IslandState {

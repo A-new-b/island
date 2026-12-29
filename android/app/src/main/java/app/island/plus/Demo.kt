@@ -134,5 +134,17 @@ object Demo {
             "从实际需求出发，读读开发者做产品时的思考。",
             "desk", demo = true
         ),
+        Work(
+            "https://github.com/google-ai-edge/gallery",
+            "在手机上试跑本地模型，比较推理速度", "AI", "开源示例",
+            "Google AI Edge Gallery 把端侧对话和性能测试放在同一款应用里，适合了解如何在自己的设备上比较模型。",
+            "pc", demo = true
+        ),
+        Work(
+            "https://github.com/ggml-org/llama.cpp",
+            "从 llama.cpp 看懂本地模型怎样跑起来", "AI", "开源工具",
+            "从项目的命令行示例入手，了解 C++ 推理工具如何在本地加载模型并生成文字。",
+            "desk", demo = true
+        ),
     )
 }

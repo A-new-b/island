@@ -65,6 +65,17 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     val latestKeys by rememberUpdatedState(keys)
     val latestCount by rememberUpdatedState(list.size)
     val finding by rememberUpdatedState(searching)
+    // Freeze the most visible card when chat opens, even if the keyboard resizes the list.
+    LaunchedEffect(scroll, list) {
+        snapshotFlow {
+            val info = scroll.layoutInfo
+            val primary = info.visibleItemsInfo.filter { it.index in 1..list.size }.maxByOrNull {
+                minOf(it.offset + it.size, info.viewportEndOffset) - maxOf(it.offset, info.viewportStartOffset)
+            }
+            primary?.let { list.getOrNull(it.index - 1) }
+        }.collect { vm.visibleCard = it }
+    }
+    DisposableEffect(Unit) { onDispose { vm.visibleCard = null } }
     fun position(): Anchor {
         val i = scroll.firstVisibleItemIndex.coerceIn(latestKeys.indices)
         return Anchor(latestKeys[i], i, scroll.firstVisibleItemScrollOffset)
@@ -263,7 +274,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
         Column {
             Column(Modifier.fillMaxWidth().clickable(onClick = open)) {
                 Box(Modifier.fillMaxWidth().aspectRatio(2.04f).background(colors.secondaryContainer)) {
-                    AsyncImage("file:///android_asset/${w.photo}.jpg",null, Modifier.matchParentSize(),contentScale = ContentScale.Crop)
+                    val photo = if (w.reason.isEmpty() && w.demo) Demo.items.find { it.id == w.id }?.photo ?: w.photo else w.photo
+                    AsyncImage("file:///android_asset/${photo}.jpg",null, Modifier.matchParentSize(),contentScale = ContentScale.Crop)
                     Row(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = .60f))
                         .padding(horizontal = 10.dp, vertical = 4.dp),verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (w.kind == "视频") Icons.Outlined.PlayArrow else Icons.AutoMirrored.Outlined.Article, null, Modifier.size(15.dp), tint = Color.White)

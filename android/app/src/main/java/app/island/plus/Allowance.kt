@@ -21,6 +21,8 @@ class Allowance internal constructor(
 
         override fun read(day: LocalDate): Int = preferences.getInt(day.toString(), 0)
 
+        // KTX edit returns Unit. We require the synchronous success bit before allowing a paid request.
+        @android.annotation.SuppressLint("UseKtx")
         override fun write(day: LocalDate, count: Int): Boolean =
             preferences.edit().putInt(day.toString(), count).commit()
     }

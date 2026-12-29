@@ -1,0 +1,6 @@
+<resources>
+    <style name="IslandTheme" parent="IslandBaseTheme">
+        <item name="android:navigationBarColor">#FCFCF9</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

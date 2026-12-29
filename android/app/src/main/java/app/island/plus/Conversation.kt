@@ -67,7 +67,8 @@ fun Conversation(
     var toRemember by remember { mutableStateOf<String?>(null) }
     val limit = if (search) 600 else 1200
     val exhausted = !demo && remaining <= 0
-    val allowed = !busy && !exhausted && draft.isNotBlank() && draft.length <= limit
+    val local = !search && CardExplanation.recognizes(draft)
+    val allowed = !busy && (!exhausted || local) && draft.isNotBlank() && draft.length <= limit
     val send: () -> Unit = {
         if (allowed && draft.isNotBlank()) {
             val message = draft.trim()
@@ -207,6 +208,7 @@ fun Conversation(
                         }
                         Text(
                             when {
+                                local -> "解释当前卡片 · 不扣次"
                                 demo -> if (search) "仅查本地选集" else "使用示例回复"
                                 exhausted -> "可在设置调整上限"
                                 search -> "用 1 次 · 检索另计费"
@@ -217,9 +219,10 @@ fun Conversation(
                             color = colors.onSurfaceVariant
                         )
                     }
-                    if (draft.isEmpty() && !busy && !exhausted && !compact) {
+                    if (draft.isEmpty() && !busy && (!exhausted || !search) && !compact) {
                         val prompts = when {
-                            demo && search -> listOf("摄影", "手冲咖啡", "编程", "手作", "自然")
+                            exhausted -> listOf("为什么推荐这条？")
+                            demo && search -> listOf("摄影", "编程", "AI", "手冲咖啡", "生活", "手作", "自然")
                             search -> listOf("夜间街拍，不要导购", "手冲咖啡水温实测", "独立开发者的复盘")
                             else -> listOf("为什么推荐这条？", "帮我理清想看的方向", "换个角度聊聊摄影")
                         }

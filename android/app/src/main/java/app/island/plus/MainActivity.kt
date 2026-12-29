@@ -1,6 +1,9 @@
 package app.island.plus
 
 import android.os.Bundle
+import android.os.Build
+import android.app.NotificationManager
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -39,6 +42,22 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<IslandViewModel>()
     private var allowed by mutableStateOf(false)
+    private var notifications by mutableStateOf(false)
+    private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifications = granted
+        if (!granted) vm.notifyUser("通知未开启，仍可使用悬浮窗或最近任务回岛")
+    }
+
+    private fun enableReturnNotification() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }.onFailure { vm.notifyUser("可在系统设置中查看孤岛的通知权限") }
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -97,9 +116,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         Outbound.stop(this)
         allowed = Settings.canDrawOverlays(this)
+        notifications = getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
         vm.refreshUsage()
     }
-    override fun onStop() { unregisterReceiver(clockChanges); Outbound.releasePreview(); super.onStop() }
+    override fun onStop() { unregisterReceiver(clockChanges); Outbound.releasePreview(this); super.onStop() }
 
     @Composable
     private fun IslandScreen(vm: IslandViewModel) {
@@ -114,9 +134,13 @@ class MainActivity : ComponentActivity() {
             alternative = null
             scope.launch {
                 try {
-                    if (mode != "copy" && mode != "share" && !vm.prepareOpen(w, anchor)) return@launch
-                    if (vm.state.slot != s.slot || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
-                    if (!Outbound.open(this@MainActivity, w.url, mode, s.overlay && allowed, s.gull)) {
+                    val visiting = mode != "copy" && mode != "share"
+                    if (visiting && !vm.prepareOpen(w, anchor)) return@launch
+                    if (vm.state.slot != s.slot || vm.state.tab != s.tab) return@launch
+                    val foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    val accepted = foreground && Outbound.open(this@MainActivity, w.url, mode, s.overlay && allowed, s.gull)
+                    if (visiting) vm.change(vm.state.afterLaunch(w, accepted, chooser = mode == "chooser"))
+                    if (foreground && !accepted) {
                         alternative = w to anchor
                         if (mode != "auto") vm.notifyUser("未找到可打开此作品的应用，请换种方式")
                     }
@@ -124,7 +148,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         BackHandler(enabled = s.tab != 0 && !vm.chat && !vm.access) { vm.tab(0) }
-        fun talk() { vm.touched(); vm.chat = true }
+        fun talk() { vm.beginChat() }
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 16.dp),
@@ -153,7 +177,7 @@ class MainActivity : ComponentActivity() {
                             { enabled ->
                                 vm.change(s.copy(overlay = enabled))
                                 if (enabled && !allowed) Outbound.requestPermission(this@MainActivity)
-                            }, { vm.access = true }, ::talk)
+                            }, { vm.access = true }, ::talk, notifications, this@MainActivity::enableReturnNotification)
                     } else key(s.slot, s.tab, vm.scrollToken) {
                         Discover(vm, ::talk, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
                     }

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -21,7 +22,6 @@ import java.security.MessageDigest
 object Outbound {
     const val ACTION_RETURN = "app.island.plus.RETURN"
     private var binding: CustomTabsServiceConnection? = null
-    private var boundContext: Context? = null
     private var session: CustomTabsSession? = null
     private var sessionBrowser: String? = null
 
@@ -53,25 +53,21 @@ object Outbound {
                 }
             }
             binding = connection
-            if (CustomTabsClient.bindCustomTabsService(context, pkg, connection)) {
-                boundContext = context
-            } else {
+            if (!CustomTabsClient.bindCustomTabsService(context, pkg, connection)) {
                 binding = null
             }
         } catch (_: RuntimeException) {
-            releasePreview()
+            releasePreview(context)
         }
     }
 
-    fun releasePreview() {
+    fun releasePreview(owner: Context) {
         val previous = binding
-        val context = boundContext
         binding = null
-        boundContext = null
         session = null
         sessionBrowser = null
-        if (previous != null && context != null) {
-            try { context.unbindService(previous) } catch (_: IllegalArgumentException) { /* Disconnected. */ }
+        if (previous != null) {
+            try { owner.applicationContext.unbindService(previous) } catch (_: IllegalArgumentException) { /* Disconnected. */ }
         }
     }
 
@@ -139,12 +135,12 @@ object Outbound {
     }
 
     private fun webUri(raw: String): Uri? =
-        if (Sources.identity(raw) != null) Uri.parse(raw).normalizeScheme() else null
+        if (Sources.identity(raw) != null) raw.toUri().normalizeScheme() else null
 
     private fun viewIntent(uri: Uri) = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
 
     private fun browsers(context: Context): List<String> =
-        context.packageManager.queryIntentActivities(viewIntent(Uri.parse("https://example.org/")),
+        context.packageManager.queryIntentActivities(viewIntent("https://example.org/".toUri()),
             PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.distinct()
 
     private fun browser(context: Context): String? = CustomTabsClient.getPackageName(context, browsers(context))

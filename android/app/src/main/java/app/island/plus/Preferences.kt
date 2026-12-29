@@ -38,7 +38,8 @@ private enum class PreferencePanel { Rules, Memory, Feedback, Learning }
 fun Preferences(
     s: IslandState, used: Int, hasKey: Boolean, permission: Boolean,
     onProfile: (Profile) -> Unit, onSwitch: () -> Unit, onGull: () -> Unit,
-    onQuiet: () -> Unit, onOverlay: (Boolean) -> Unit, onAccess: () -> Unit, onChat: () -> Unit
+    onQuiet: () -> Unit, onOverlay: (Boolean) -> Unit, onAccess: () -> Unit, onChat: () -> Unit,
+    notifications: Boolean, onNotification: () -> Unit
 ) {
     val p = s.profile
     val colors = MaterialTheme.colorScheme
@@ -101,6 +102,15 @@ fun Preferences(
                 TextButton(onClick = { onOverlay(true) }, modifier = Modifier.fillMaxWidth()) {
                     Text("前往系统设置授权")
                 }
+            }
+            if (s.overlay && permission) {
+                Text(
+                    if (notifications) "外出时也可点回岛通知。若系统拦截，可从最近任务切回。"
+                    else "通知可作为备用入口。跳过也能用悬浮窗和最近任务。",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 6.dp)
+                )
+                if (!notifications) TextButton(onClick = onNotification) { Text("允许回岛通知（可选）") }
             }
         }
         PreferenceSection {

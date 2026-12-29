@@ -21,7 +21,10 @@ class SourcesTest {
     @Test fun demoHasDistinctRealWorkLinksAndCoversAllSixSources() {
         val items = Demo.items
         val sources = setOf("B站", "小红书", "微信公众号", "YouTube", "GitHub", "博客")
-        assertEquals(21, items.size)
+        assertEquals(23, items.size)
+        for (topic in listOf("摄影", "编程", "AI", "生活")) {
+            assertTrue(topic, items.count { it.topic == topic && DemoMatch(topic).matches(it) } >= 2)
+        }
         assertEquals(sources, items.take(6).map { Sources.name(it.url) }.toSet())
         assertTrue(items.groupBy { Sources.name(it.url) }.values.all { it.size >= 2 })
         assertEquals(items.size, items.map { id(it.url) }.toSet().size)

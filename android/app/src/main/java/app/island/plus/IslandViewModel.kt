@@ -28,6 +28,13 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var access by mutableStateOf(false)
     var chat by mutableStateOf(false)
+    var visibleCard: Work? = null
+    private var chatCard: Work? = null
+    fun beginChat() {
+        touched()
+        chatCard = if (state.tab == 0) visibleCard else null
+        chat = true
+    }
     var scrollToken by mutableIntStateOf(0)
         private set
     var pending by mutableStateOf<List<Work>?>(null)
@@ -185,11 +192,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         cancel()
         val s = state
         val p = s.profile
-        val seen = if (s.tab == 0) (p.seen + w.id).toList().takeLast(300).toSet() else p.seen
         val destination = anchor.copy(opened = w.id)
-        var next = if (s.tab == 0) p.copy(home = destination, seen = seen) else p.copy(saved = destination)
-        if (s.tab == 0 && w.demo != s.real) next = next.note(s.auto, Signal(w.topic, "点开", 1, w.id))
-        update(next)
+        update(if (s.tab == 0) p.copy(home = destination) else p.copy(saved = destination))
         val done = CompletableDeferred<Boolean>()
         writes.send(Write(state, done))
         return done.await()
@@ -205,6 +209,13 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     fun ask(text: String, search: Boolean): Boolean {
         if (busy || !ready || configuring || text.isBlank()) return false
         touched()
+        if (!search && CardExplanation.recognizes(text)) {
+            val p = state.profile
+            val reply = CardExplanation.reply(chatCard, state)
+            val exchange = listOf(Line(text.trim(), true, local = true), Line(reply, false, state.gull, local = true))
+            update(p.copy(messages = (p.messages + exchange).takeLast(60)))
+            return true
+        }
         if (state.real && !hasKey) { access = true;return false }
         if (state.real && used >= state.limit) { refreshUsage(); return false }
         request(text.trim(), search, fromChat = true)
@@ -238,7 +249,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         if (s.real && !hasKey) { if (!daily) access = true;return }
         if (s.real && used >= s.limit) { notifyUser("今天的 AI 次数已用完，可查看缓存或调整上限");return }
         val ticket = ++generation
-        val history = p.messages.takeLast(6).map { it.text }
+        val history = p.messages.filterNot { it.local }.takeLast(6).map { it.text }
         val token = key
         val query = if (append && text.isNotBlank()) "$text。请补充其他作品，避开刚才列出的内容。" else text
         val match = DemoMatch(text)

@@ -64,7 +64,10 @@ class IslandOverlayService : Service() {
 
         fun end(context: Context) {
             requested = 0L
-            if (pending == 0L) context.stopService(Intent(context, IslandOverlayService::class.java))
+            if (pending == 0L) {
+                val stop = Intent(context, IslandOverlayService::class.java)
+                context.stopService(stop)
+            }
         }
     }
 
@@ -216,7 +219,8 @@ class IslandOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
+            // WindowManager positions use physical coordinates, just like rawX and rawY below.
+            gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, android.view.View.LAYOUT_DIRECTION_LTR)
             title = "孤岛返回伙伴"
         }
         val safe = if (Build.VERSION.SDK_INT >= 30) {
@@ -256,6 +260,8 @@ class IslandOverlayService : Service() {
         var originX = 0
         var originY = 0
         var dragging = false
+        // The unmodified framework ImageView has a real click listener. ACTION_UP calls performClick below.
+        @Suppress("ClickableViewAccessibility")
         pet.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
