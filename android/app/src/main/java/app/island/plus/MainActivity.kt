@@ -1,0 +1,237 @@
+package app.island.plus
+
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val vm by viewModels<IslandViewModel>()
+    private var allowed by mutableStateOf(false)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val restoring = savedInstanceState != null || intent.action == Outbound.ACTION_RETURN
+        setContent {
+            val s = vm.state
+            val colors = lightColorScheme(
+                primary = if (s.gull) Color(0xFF176586) else Color(0xFF12644F),
+                onPrimary = Color.White,
+                secondary = if (s.gull) Color(0xFF226283) else Color(0xFF326854),
+                primaryContainer = if (s.gull) Color(0xFFD8EDF8) else Color(0xFFD9EEE4),
+                onPrimaryContainer = if (s.gull) Color(0xFF124662) else Color(0xFF103F34),
+                secondaryContainer = if (s.gull) Color(0xFFE2F2FC) else Color(0xFFE4F1E9),
+                onSecondaryContainer = if (s.gull) Color(0xFF194C66) else Color(0xFF164D3B),
+                background = if (s.gull) Color(0xFFF3F8FB) else Color(0xFFF6F8F4),
+                surface = Color.White, onSurface = if (s.gull) Color(0xFF153145) else Color(0xFF152F28),
+                surfaceContainerLow = Color(0xFFF4F7F4), surfaceContainer = Color(0xFFF1F5F3),
+                surfaceContainerHigh = Color(0xFFEAF1EE), surfaceContainerHighest = Color(0xFFE5EDE9),
+                surfaceVariant = Color(0xFFF0F4F2), onSurfaceVariant = Color(0xFF586962),
+                outline = Color(0xFF72847D), outlineVariant = Color(0xFFDDE6E1)
+            )
+            MaterialTheme(colorScheme = colors) {
+                Surface(color = colors.background, modifier = Modifier.fillMaxSize()) {
+                    LaunchedEffect(Unit) {
+                        vm.notifications.collect { Toast.makeText(this@MainActivity, it, Toast.LENGTH_SHORT).show() }
+                    }
+                    when {
+                        vm.storageError -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+                            Text("本机记录暂时无法读取，原记录仍保留。")
+                            TextButton(onClick = vm::load) { Text("重新读取") }
+                        }
+                        !vm.ready -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        else -> {
+                            LaunchedEffect(Unit) { vm.onFirstDisplay(restoring) }
+                            IslandScreen(vm)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() { super.onStart(); Outbound.preparePreview(this) }
+    override fun onResume() {
+        super.onResume()
+        Outbound.stop(this)
+        allowed = Settings.canDrawOverlays(this)
+        vm.refreshUsage()
+    }
+    override fun onStop() { Outbound.releasePreview(); super.onStop() }
+
+    @Composable
+    private fun IslandScreen(vm: IslandViewModel) {
+        val s = vm.state
+        val p = s.profile
+        val scope = rememberCoroutineScope()
+        var alternative by remember(s.slot) { mutableStateOf<Pair<Work, Anchor>?>(null) }
+        var opening by remember { mutableStateOf(false) }
+        fun open(w: Work, anchor: Anchor, mode: String) {
+            if (opening) return
+            opening = true
+            alternative = null
+            scope.launch {
+                try {
+                    if (mode != "copy" && mode != "share" && !vm.prepareOpen(w, anchor)) return@launch
+                    if (vm.state.slot != s.slot || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                    if (!Outbound.open(this@MainActivity, w.url, mode, s.overlay && allowed, s.gull)) {
+                        alternative = w to anchor
+                        if (mode != "auto") vm.notifyUser("未找到可打开此作品的应用，请换种方式")
+                    }
+                } finally { opening = false }
+            }
+        }
+        BackHandler(enabled = s.tab != 0 && !vm.chat && !vm.access) { vm.tab(0) }
+        fun talk() { vm.touched(); vm.chat = true }
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.island_mark), null, Modifier.size(36.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Text(listOf("孤岛","收藏","偏好")[s.tab], fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    if (s.tab == 0) Text("ISLAND", Modifier.padding(start = 7.dp, top = 6.dp),
+                        fontSize = 10.sp, letterSpacing = 1.6.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { vm.access = true }) {
+                        Icon(Icons.Outlined.Tune, "AI 设置与用量", Modifier.size(22.dp))
+                    }
+                    FilledTonalButton(onClick = ::talk, contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) {
+                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("聊一聊", fontSize = 13.sp)
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+                    if (s.tab == 2) key(s.slot) {
+                        Preferences(s, vm.used, vm.hasKey, allowed, { vm.cancel();vm.update(it) }, vm::switch,
+                            vm::swapPet, { vm.change(s.copy(quiet = !s.quiet)) },
+                            { enabled ->
+                                vm.change(s.copy(overlay = enabled))
+                                if (enabled && !allowed) Outbound.requestPermission(this@MainActivity)
+                            }, { vm.access = true }, ::talk)
+                    } else key(s.slot, s.tab, vm.scrollToken) {
+                        Discover(vm, ::talk, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+            Surface {
+                Row(Modifier.fillMaxWidth().navigationBarsPadding().height(66.dp)) {
+                    val symbols = listOf(Icons.Outlined.Explore, Icons.Outlined.BookmarkBorder, Icons.Outlined.Tune)
+                    listOf("发现","收藏","偏好").forEachIndexed { i, label ->
+                        val active = s.tab == i
+                        val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Column(Modifier.weight(1f).fillMaxHeight().clickable { vm.tab(i) },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Icon(symbols[i], null, Modifier.size(24.dp), tint = color)
+                            Text(label, color = color, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+        }
+        if (vm.chat) key(s.slot) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Conversation(p.messages, s.gull, !s.real, (s.limit - vm.used).coerceAtLeast(0), vm.busy,
+                    { vm.chat = false }, vm::swapPet, vm::ask,
+                    { word -> vm.update(p.copy(memories = (p.memories + word).distinct().takeLast(30)));vm.notifyUser("已记在当前档案") },
+                    { vm.cancel();vm.update(p.copy(messages = emptyList())) }, vm::cancel)
+            }
+        }
+        if (vm.access) AccessDialog(vm)
+        alternative?.let { (work, anchor) ->
+            AlertDialog(onDismissRequest = { alternative = null }, containerColor = MaterialTheme.colorScheme.surface,
+                title = { Text("换种方式打开") }, text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(work.title, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        val options = buildList {
+                            if (Outbound.canOpenNative(this@MainActivity, work.url)) add("native" to "用原 App 重试")
+                            add("preview" to "预览原文")
+                            add("chooser" to "选择其他应用")
+                            add("copy" to "复制链接")
+                            add("share" to "分享原作")
+                        }
+                        for ((mode, label) in options) {
+                            TextButton(onClick = { open(work, anchor, mode) }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                        }
+                    }
+                }, confirmButton = { TextButton(onClick = { alternative = null }) { Text("关闭") } })
+        }
+    }
+}
+
+@Composable
+private fun AccessDialog(vm: IslandViewModel) {
+    val s = vm.state
+    var secret by remember { mutableStateOf("") }
+    var keep by remember { mutableStateOf(vm.remembered) }
+    var automatic by remember { mutableStateOf(s.automatic) }
+    var limit by remember { mutableStateOf(s.limit.toString()) }
+    var clear by remember { mutableStateOf(false) }
+    val n = limit.toIntOrNull()
+    val valid = n != null && n in 1..999
+    val busy = vm.configuring
+    AlertDialog(onDismissRequest = { if (!busy) vm.access = false }, containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("AI 设置", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("阿里云百炼 · 北京地域 · Qwen Flash", fontWeight = FontWeight.SemiBold)
+                Text("找作品会发送本次要求、偏好摘要和相关对话。闲聊只发送必要上下文。模型和联网搜索均可能计费。演示模式不调用模型。", fontSize = 13.sp, lineHeight = 19.sp)
+                OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(),
+                    label = { Text(if (vm.hasKey) "Key 已配置，留空沿用" else "百炼 API Key") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(keep, { keep = it })
+                    Text("在本机加密记住 Key")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(automatic, { automatic = it })
+                    Text("首次打开和上滑时自动推荐", Modifier.padding(start = 10.dp))
+                }
+                OutlinedTextField(limit, { if (it.length <= 3 && it.all(Char::isDigit)) limit = it },
+                    Modifier.fillMaxWidth(), label = { Text("每日 AI 请求上限") }, isError = !valid,
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Text("今天已用 ${vm.used} 次。两份档案共用，次数上限不等于金额上限。", style = MaterialTheme.typography.bodySmall)
+                if (vm.hasKey || vm.remembered || s.real) TextButton(onClick = { clear = true }) { Text("清除 Key") }
+            }
+        }, confirmButton = {
+            TextButton(enabled = valid && !busy && (vm.hasKey || secret.isNotBlank()),
+                onClick = { vm.setAccess(secret, keep, n!!, automatic, live = true, clear = false) }) { Text("启用百炼") }
+        }, dismissButton = {
+            TextButton(enabled = valid && !busy,
+                onClick = { vm.setAccess("", vm.remembered, n!!, false, live = false, clear = false) }) { Text("本地演示") }
+        })
+    if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("清除本机 Key？") },
+        text = { Text("会切回演示模式。你的收藏和原有档案会保留。") },
+        confirmButton = { TextButton(onClick = { clear = false; vm.setAccess("", false, s.limit, false, false, true) }) { Text("清除") } },
+        dismissButton = { TextButton(onClick = { clear = false }) { Text("取消") } })
+}

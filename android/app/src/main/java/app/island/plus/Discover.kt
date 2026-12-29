@@ -1,0 +1,291 @@
+package app.island.plus
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.flow.distinctUntilChanged
+import java.time.LocalDate
+
+private val platforms = listOf("全部", "B站", "小红书", "微信公众号", "YouTube", "GitHub", "博客")
+private val formats = listOf("全部", "视频", "图文", "项目")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit, alternatives: (Work, Anchor) -> Unit) {
+    val s = vm.state
+    val p = s.profile
+    val saved = s.tab == 1
+    var filter by remember { mutableStateOf(false) }
+    var keyword by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Work?>(null) }
+    var why by remember { mutableStateOf<Work?>(null) }
+    val list = remember(p.feed, p.hidden, p.source, p.topic, p.format, s.bookmarks, keyword) {
+        val raw = if (saved) s.bookmarks else p.feed.filter { it.id !in p.hidden && p.accepts(it) }
+        if (keyword.isBlank()) raw else raw.filter { (it.title + it.source + it.topic + it.reason).contains(keyword.trim(),true) }
+    }
+    val anchor = if (saved) p.saved else p.home
+    val keys = remember(list) { listOf("@head") + list.map { it.id } }
+    val start = keys.indexOf(anchor.key).takeIf { it >= 0 } ?: anchor.index.coerceIn(keys.indices)
+    val scroll = rememberLazyListState(start, anchor.offset.coerceAtLeast(0))
+    val latestKeys by rememberUpdatedState(keys)
+    val latestCount by rememberUpdatedState(list.size)
+    val finding by rememberUpdatedState(searching)
+    fun position(): Anchor {
+        val i = scroll.firstVisibleItemIndex.coerceIn(latestKeys.indices)
+        return Anchor(latestKeys[i], i, scroll.firstVisibleItemScrollOffset)
+    }
+    // Changing the data set or returning to a restored position must not itself fetch anything.
+    LaunchedEffect(scroll) {
+        var moved = false
+        snapshotFlow { Triple(scroll.isScrollInProgress, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset) }
+            .distinctUntilChanged().collect { (moving, _, _) ->
+                if (moving) { moved = true;vm.touched() }
+                if (!moving && moved && !finding) {
+                    moved = false
+                    vm.anchor(s.slot, s.tab, position())
+                    val last = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    if (!saved && last >= latestCount - 1 && latestCount > 0) vm.loadMore(true)
+                }
+            }
+    }
+    val color = MaterialTheme.colorScheme
+    val filtering = p.source != "全部" || p.topic != "全部" || p.format != "全部"
+    val active = listOf(p.source,p.format,p.topic).filterNot { it == "全部" }.joinToString(" · ")
+    Box(Modifier.fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = vm.busy && !saved && !vm.chat,
+            onRefresh = { if (!saved && !searching) vm.refresh() }, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = scroll,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 82.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                item(key = "@head") {
+                    Column {
+                        if (!saved) {
+                            Hero(s, talk)
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (s.auto) "自动学习" else "自己掌舵", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                    color = color.primary, modifier = Modifier.clip(CircleShape)
+                                        .background(color.secondaryContainer).clickable { vm.switch() }.padding(horizontal = 12.dp, vertical = 8.dp))
+                                Spacer(Modifier.width(9.dp))
+                                Text(if (s.real) "今日 ${vm.used}/${s.limit}" else "演示选集", fontSize = 12.sp, color = color.onSurfaceVariant)
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = { searching = !searching;keyword = "" }) {
+                                    Icon(Icons.Outlined.Search, "搜索当前列表", Modifier.size(22.dp))
+                                }
+                                TextButton(onClick = { filter = true }, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                                    Icon(Icons.Outlined.FilterList, null, Modifier.size(19.dp))
+                                    Text(" 筛选")
+                                }
+                            }
+                            if (filtering || p.query.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(listOf(p.query, active).filter(String::isNotBlank).joinToString(" · "),
+                                        modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                                    TextButton(onClick = {
+                                        vm.update(p.copy(query = ""))
+                                        vm.chooseFilter("全部", "全部", "全部")
+                                    }) { Text("清除") }
+                                }
+                            }
+                            if (vm.pending != null) TextButton(onClick = vm::acceptPending) { Text("新作品已准备好，点此查看") }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("我的收藏", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                                    Text("两个档案共用 · ${s.bookmarks.size} 条", color = color.onSurfaceVariant, fontSize = 13.sp)
+                                }
+                                IconButton(onClick = { searching = !searching; keyword = "" }) { Icon(Icons.Outlined.Search, "搜索收藏") }
+                            }
+                        }
+                        if (searching) OutlinedTextField(keyword, { keyword = it }, Modifier.fillMaxWidth(),
+                            placeholder = { Text("搜索标题、来源或理由") }, singleLine = true,
+                            trailingIcon = { IconButton(onClick = { keyword = ""; searching = false }) { Icon(Icons.Outlined.Close,"关闭搜索") } })
+                    }
+                }
+                items(list, key = { it.id }) { w ->
+                    val isSaved = s.bookmarks.any { it.id == w.id }
+                    WorkCard(w, isSaved, s.gull, { open(w,position()) }, { why = w },
+                        { vm.change(vm.state.toggleBookmark(w));vm.notifyUser(if (isSaved) "已取消收藏" else "已收藏到两个档案共用的收藏夹") },
+                        { selected = w })
+                }
+                item(key = "@end") {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        when {
+                            vm.busy && !saved -> TextButton(onClick = vm::cancel) { Text("正在寻找作品…  取消") }
+                            saved && list.isEmpty() -> Text(if (keyword.isBlank()) "在发现页点书签，就能把作品留在这里" else "没有匹配的收藏")
+                            searching && list.isEmpty() -> Text("没有匹配的内容")
+                            saved || searching -> Text("共 ${list.size} 条", color = color.onSurfaceVariant, fontSize = 13.sp)
+                            list.isEmpty() -> {
+                                Text(if (!s.real || filtering) "没有符合条件的作品" else "准备好出发了吗？")
+                                Button(onClick = vm::refresh) { Text(if (s.real) "按偏好找作品" else "换一批") }
+                                if (filtering) TextButton(onClick = { vm.chooseFilter("全部","全部","全部") }) { Text("清除筛选") }
+                            }
+                            p.exhausted -> {
+                                Text(if (s.real) "暂时没有新内容" else "已看完本次演示选集", color = color.onSurfaceVariant)
+                                TextButton(onClick = if (s.real) vm::refresh else ({ vm.access = true })) {
+                                    Text(if (s.real) "重新寻找" else "配置百炼，发现更多作品")
+                                }
+                            }
+                            else -> TextButton(onClick = { vm.loadMore(false) }) { Text(if (s.real) "再找一批" else "继续看选集") }
+                        }
+                        if (!saved) Text("卡片使用主题配图，内容以原站为准", fontSize = 11.sp, color = color.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        if (!s.quiet) CompanionButton(s.gull, vm.busy, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 14.dp), talk)
+    }
+    if (filter) {
+        val topics = (listOf("全部","摄影","编程","生活","自然","手作","AI") + (if (s.real) p.feed else Demo.items)
+            .map { it.topic } + p.topic).distinct()
+        var source by remember { mutableStateOf(p.source) }
+        var format by remember { mutableStateOf(p.format) }
+        var topic by remember { mutableStateOf(p.topic) }
+        AlertDialog(onDismissRequest = { filter = false }, title = { Text("筛选作品") }, containerColor = color.surface,
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Options("来源", platforms, source) { source = it }
+                    Options("形式", formats, format) { format = it }
+                    Options("话题", topics, topic) { topic = it }
+                    Text("同时用于列表和下次找作品。筛选本身不消耗 AI 次数。", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { filter = false;vm.chooseFilter(source, format, topic) }) { Text("应用") } },
+            dismissButton = { TextButton(onClick = { filter=false;vm.chooseFilter("全部","全部","全部") }) { Text("重置") } })
+    }
+    selected?.let { w ->
+        ModalBottomSheet(onDismissRequest = { selected = null }, containerColor = color.surface) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Text(w.title, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { selected = null; alternatives(w,position()) }) { Text("换种方式打开 · 预览、复制或分享") }
+                if (!saved) {
+                    TextButton(onClick = { selected = null;vm.hide(w, false) }) { Text("隐藏这一条") }
+                    TextButton(onClick = { selected = null;vm.hide(w, true) }) { Text("少看「${w.style}」，保留「${w.topic}」") }
+                    TextButton(onClick = { selected = null;vm.tab(2) }) { Text("调整偏好") }
+                }
+                TextButton(onClick = { selected = null }) { Text("取消") }
+            }
+        }
+    }
+    why?.let { w ->
+        AlertDialog(onDismissRequest = { why = null }, containerColor = color.surface, title = { Text(if (saved) "作品信息" else "为什么推荐") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(w.title,fontWeight = FontWeight.SemiBold)
+                if (w.reason.isNotBlank()) Text(w.reason)
+                if (s.auto && !saved) p.weights()[w.topic]?.let { Text("本档案的「${w.topic}」兴趣权重为 $it，可在偏好中纠正。") }
+                Text(if (w.demo) "本地演示 · 人工选集 · 主题配图" else "百炼联网检索 · 按来源摘要整理 · 主题配图", color = color.primary)
+                Text(w.url, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            } },
+            confirmButton = { TextButton(onClick = { why = null;open(w,position()) }) { Text("打开原作") } },
+            dismissButton = { TextButton(onClick = { why = null;alternatives(w,position()) }) { Text("其他打开方式") } })
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun Options(title: String, choices: List<String>, active: String, choose: (String) -> Unit) {
+    Text(title, fontWeight = FontWeight.SemiBold)
+    FlowRow(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { x -> FilterChip(active == x, { choose(x) }, label = { Text(x) }) }
+    }
+}
+
+@Composable private fun Hero(s: IslandState, talk: () -> Unit) {
+    val today = LocalDate.now()
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(Modifier.fillMaxWidth().height(152.dp).clip(RoundedCornerShape(20.dp))
+        .background(MaterialTheme.colorScheme.secondaryContainer).clickable(onClick = talk)) {
+        AsyncImage("file:///android_asset/isle.webp", null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+            alignment = BiasAlignment(0.63f,0f))
+        val mist = if (s.gull) Color(0xFFE7F5FF) else Color(0xFFEAF3EB)
+        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to mist, 0.36f to mist.copy(alpha = .90f), 0.76f to mist.copy(alpha = 0f))))
+        Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 19.dp)) {
+            Text("${today.monthValue}月${today.dayOfMonth}日  ·  星期${"一二三四五六日"[today.dayOfWeek.value - 1]}",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+            Text("今日推荐", color = ink, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, fontSize = 29.sp,
+                letterSpacing = 1.2.sp, modifier = Modifier.padding(vertical = 5.dp))
+            Text(if (s.gull) "沿着海风，\n去找新的方向。" else "世界自有它的节奏，\n你也有你的。", fontSize = 13.sp, lineHeight = 19.sp, color = ink)
+        }
+    }
+}
+
+@Composable private fun WorkCard(w: Work, marked: Boolean, gull: Boolean, open: () -> Unit, reason: () -> Unit, save: () -> Unit, more: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(if (gull) 16.dp else 20.dp)
+    val sourceColor = when (w.source) {
+        "B站" -> Color(0xFFCE416B)
+        "小红书", "YouTube" -> Color(0xFFC63E38)
+        "微信公众号" -> Color(0xFF16763F)
+        else -> colors.primary
+    }
+    Surface(Modifier.fillMaxWidth(), shape = shape, color = colors.surface, shadowElevation = 1.dp, border = BorderStroke(0.65.dp, colors.outlineVariant)) {
+        Column {
+            Column(Modifier.fillMaxWidth().clickable(onClick = open)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(2.04f).background(colors.secondaryContainer)) {
+                    AsyncImage("file:///android_asset/${w.photo}.jpg",null, Modifier.matchParentSize(),contentScale = ContentScale.Crop)
+                    Row(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = .60f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (w.kind == "视频") Icons.Outlined.PlayArrow else Icons.Outlined.Article, null, Modifier.size(15.dp), tint = Color.White)
+                        Text(" ${w.kind}",fontSize = 12.sp, color = Color.White)
+                    }
+                }
+                Column(Modifier.padding(start=16.dp,end=16.dp,top=14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(w.source,color = sourceColor, fontSize = 13.sp,fontWeight=FontWeight.SemiBold)
+                        if (w.topic.isNotEmpty()) Text("  ·  ${w.topic}", color = colors.onSurfaceVariant, fontSize = 13.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text(if (w.demo) "选集" else "AI 探索", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    Text(w.title,Modifier.padding(top=7.dp),fontSize=18.sp,lineHeight=26.sp,fontWeight=FontWeight.Bold,maxLines=3,overflow=TextOverflow.Ellipsis)
+                    if (w.reason.isNotBlank()) Text(w.reason,Modifier.padding(top=5.dp),fontSize=14.sp,lineHeight=22.sp,
+                        maxLines=3,overflow=TextOverflow.Ellipsis,color=colors.onSurfaceVariant)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(start=8.dp,end=6.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically) {
+                TextButton(onClick=reason) {
+                    Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                    Text(if(w.reason.isBlank()) "  作品信息" else "  推荐理由",fontSize=13.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick=save) { Icon(if(marked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                    if(marked) "取消收藏" else "收藏这条", tint=if(marked) colors.primary else colors.onSurfaceVariant) }
+                IconButton(onClick=more) { Icon(Icons.Outlined.MoreHoriz,"更多操作", tint=colors.onSurfaceVariant) }
+            }
+        }
+    }
+}
+
+@Composable private fun CompanionButton(gull: Boolean, busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val bob = remember { Animatable(0f) }
+    LaunchedEffect(busy, gull) {
+        bob.animateTo(if (busy) -9f else -4f, tween(240))
+        bob.animateTo(0f, tween(240))
+    }
+    Image(painterResource(if(gull) R.drawable.pet_gull else R.drawable.pet_cat),
+        if(gull) "与远航海鸥聊天" else "与守塔猫聊天",
+        modifier.size(56.dp).graphicsLayer { translationY = bob.value }.shadow(6.dp,CircleShape)
+            .clip(CircleShape).background(Color.White).clickable(onClick = onClick).padding(2.dp))
+}

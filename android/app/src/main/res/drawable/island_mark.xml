@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+
+    <!-- Morning sky -->
+    <path
+        android:fillColor="#E2F0E7"
+        android:pathData="M64,1 A63,63 0,1 1,64,127 A63,63 0,1 1,64,1 Z" />
+    <path
+        android:fillColor="#F8A15E"
+        android:pathData="M92,30 A15,15 0,1 1,92,60 A15,15 0,1 1,92,30 Z" />
+    <path
+        android:fillColor="#A7D3C5"
+        android:pathData="M11,83 Q26,65 40,64 Q60,68 77,63 Q104,50 118,81 L109,82 Z" />
+    <path
+        android:fillColor="#5FA392"
+        android:pathData="M15,84 Q43,71 61,73 Q94,60 119,83 L116,83 Z" />
+
+    <!-- Beacon -->
+    <path
+        android:fillColor="#FFF9E9"
+        android:strokeColor="#17483F"
+        android:strokeWidth="3.4"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M57,41 L76,41 L82,80 L51,80 Z" />
+    <path
+        android:fillColor="#ED6542"
+        android:pathData="M57.8,47 L75.2,47 L77.3,59 L54.3,68 Z" />
+    <path
+        android:fillColor="#17483F"
+        android:pathData="M63,80 L63,71 A4,4 0,1 1,71,71 L71,80 Z" />
+    <path
+        android:fillColor="#FFCF59"
+        android:strokeColor="#17483F"
+        android:strokeWidth="3.3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M56,30 L77,30 L77,42 L56,42 Z" />
+    <path
+        android:strokeColor="#17483F"
+        android:strokeWidth="3.8"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M66.5,30 L66.5,42 M66.5,22 L66.5,15 M51,43 L82,43" />
+    <path
+        android:fillColor="#ED6542"
+        android:strokeColor="#17483F"
+        android:strokeWidth="3.3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M52,30 L66.5,20 L81,30 Z" />
+
+    <!-- Island pines -->
+    <path
+        android:fillColor="#186152"
+        android:pathData="M9,85 Q26,77 42,78 Q71,71 88,78 L117,85 Z M19,79 L29,63 L24,63 L33,51 L29,51 L38,32 L47,51 L43,51 L51,63 L47,63 L55,79 Z M79,79 L86,69 L82,69 L92,51 L102,69 L98,69 L106,82 Z M11,81 L21,61 L30,81 Z" />
+    <path
+        android:fillColor="#207362"
+        android:pathData="M13,90 Q61,93 115,89 Q110,97 66,96 Q38,98 13,90 Z M28,100 Q68,103 101,99 Q85,107 65,106 Q41,107 28,100 Z M45,111 Q64,113 84,110 Q72,119 45,111 Z" />
+    <path
+        android:strokeColor="#186152"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M17,37 Q21,36 24,40 Q24,35 29,32 M87,22 Q91,21 94,25 Q96,20 100,20" />
+</vector>
