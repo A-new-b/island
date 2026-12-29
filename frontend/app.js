@@ -1,13 +1,14 @@
 const $=s=>document.querySelector(s)
 const root=$('#app'), modal=$('#dialog')
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const topics={'全部':'layout-grid','摄影':'camera','编程':'code-xml','生活':'coffee','自然':'trees','手作':'hammer'}
 const routes={discover:['发现','compass'],saved:['收藏','bookmark'],prefs:['偏好','sliders-horizontal']}
-const defaults={interests:Object.keys(topics).slice(1),wish:'喜欢真实的创作过程、亲身实践和有用的生活经验。',avoid:['贩卖焦虑','营销软文','标题党','AI 流水文'],blocked:[],less:[],saved:[],ai:[],positive:[]}
+const defaults={interests:[],wish:'喜欢真实的创作过程、亲身实践和有用的生活经验。',avoid:['贩卖焦虑','营销软文','标题党','AI 流水文'],blocked:[],less:[],saved:[],ai:[],positive:[]}
 const photoSrc=name=>'assets/'+name+'.jpg'
 let state={...defaults}
 try { Object.assign(state,JSON.parse(localStorage.getItem('island-v1'))) } catch {}
-let topic='全部',kind='全部',source='全部',offset=0,keyword='',timer,undo
+// Older installs pre-selected the same five topics on every device.
+if(!state.customTopics&&state.interests.join('/')==='摄影/编程/生活/自然/手作')state.interests=[]
+let kind='全部',source='全部',offset=0,keyword='',timer,undo
 const page=()=>Object.hasOwn(routes,location.hash.slice(1)) ? location.hash.slice(1) : 'discover'
 const all=()=>[...state.ai,...library.filter(x=>!state.ai.some(y=>y.url===x.url))]
 function save(){
@@ -35,20 +36,17 @@ function mark(name){
 }
 function card(x){
  const name=sourceOf(x),saved=state.saved.includes(x.url),video=typeOf(x)==='视频'
+ const liked=state.positive.includes(x.url)
  return `<article class="card" data-url="${esc(x.url)}">
   <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">
-    <div class="photo"><img alt="" src="${photoSrc(x.photo)}"><span>${icon(video?'play':'newspaper',13)}${typeOf(x)}</span></div>
-    <div class="copy">
-     <div class="meta">${mark(name)}<span>${esc(name)}</span><i></i>${esc(x.topic)}</div>
-     <h2>${esc(x.title)}</h2>
-     <p>${esc(x.reason)}</p>
-    </div>
+    <div class="photo"><img alt="" src="${photoSrc(x.photo)}">${video?`<span aria-label="视频">${icon('play',13)}</span>`:''}</div>
+    <div class="copy"><h2>${esc(x.title)}</h2><p>${esc(x.reason)}</p></div>
   </a>
   <div class="foot">
-   <button data-do="why">${icon('sparkles',15)}推荐理由</button>
-   <button class="ic ${state.positive.includes(x.url)?'marked':''}" data-do="worth" aria-label="值得看" title="值得看" aria-pressed="${state.positive.includes(x.url)}">${icon('thumbs-up',18)}</button>
+   <button data-do="why" class="meta" title="查看推荐理由" aria-label="${esc(name)} · 查看推荐理由">${mark(name)}<span>${esc(name)}</span></button>
+   <button class="ic ${liked?'marked':''}" data-do="worth" aria-label="值得看" title="值得看" aria-pressed="${liked}">${icon('heart',18)}</button>
    <button class="ic ${saved?'marked':''}" data-do="save" aria-label="${saved?'取消收藏':'收藏'}" aria-pressed="${saved}">${icon('bookmark',19)}</button>
-   <button class="ic" data-do="more" aria-label="更多操作">${icon('ellipsis')}</button>
+   <button class="ic" data-do="more" aria-label="更多操作">${icon('ellipsis',18)}</button>
   </div>
  </article>`
 }
@@ -58,51 +56,54 @@ function empty(title,desc,act){
 }
 let fresh=new Set()
 const styleKey=x=>x.topic+' · '+x.style
+function learning(){
+ const works=all().filter(x=>!state.blocked.includes(x.url))
+ const liked=works.filter(x=>state.positive.includes(x.url))
+ const topics=new Map()
+ for(const x of liked){
+  if(!['探索','订阅'].includes(x.topic))topics.set(x.topic,(topics.get(x.topic)||0)+1)
+ }
+ return {topics,styles:new Set(liked.map(styleKey))}
+}
 function getFeed(){
- const yes=all().filter(x=>state.positive.includes(x.url))
+ const learned=learning()
  const score=x=>{
-  const tags=state.interests.filter(i=>(x.topic+x.title+x.reason).toLowerCase().includes(i.toLowerCase()))
-  let value=tags.length?2:0
-  if(yes.some(p=>p.topic===x.topic))value+=1
-  if(yes.some(p=>p.topic===x.topic&&p.style===x.style))value+=1
+  let value=state.interests.some(i=>(x.topic+x.title+x.reason).toLowerCase().includes(i.toLowerCase()))?3:0
+  // Feedback prioritizes other works with the same characteristics, not repeated views.
+  const seen=Number(state.positive.includes(x.url))
+  value+=Math.min(3,Math.max(0,(learned.topics.get(x.topic)||0)-seen))
+  if(!seen&&learned.styles.has(styleKey(x)))value++
   if(state.less.includes(styleKey(x))||state.less.includes(x.style))value-=5
   if(state.avoid.some(word=>x.title.includes(word)))value-=4
   return value+(fresh.has(x.url)?12:0)
  }
- return (page()==='saved'? state.saved.map(u=>all().find(x=>x.url===u)).filter(Boolean)
-  : all().filter(x=>!state.blocked.includes(x.url)).sort((a,b)=>score(b)-score(a)))
-  .filter(x=> (topic==='全部'||x.topic===topic)&&(kind==='全部'||typeOf(x)===kind)&&(source==='全部'||sourceOf(x)===source))
+ return (page()==='saved'?state.saved.map(u=>all().find(x=>x.url===u)).filter(Boolean)
+   :all().filter(x=>!state.blocked.includes(x.url)).sort((a,b)=>score(b)-score(a)))
+  .filter(x=> (kind==='全部'||typeOf(x)===kind)&&(source==='全部'||sourceOf(x)===source))
 }
 function render(){
  const current=page(),isSaved=current==='saved'
  document.title='孤岛 Island · '+routes[current][0]
  $('nav').innerHTML=Object.entries(routes).map(([key,[n,i]])=>`<a href="#${key}" ${key===current?'aria-current="page"':''}>${icon(i,19)}${n}</a>`).join('')
+ $('nav a').insertAdjacentHTML('afterend','<button class="nav-ai" data-do="explore">'+icon('sparkles',19)+'探索</button>')
  if(current==='prefs'){prefs();return}
  const date=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}).replace('星期','　星期')
- const choices={...topics}
- for(const item of state.ai)choices[item.topic]??='leaf'
  const feed=getFeed()
- if(offset>=feed.length)offset=0
- const filter=kind!=='全部'||source!=='全部'
  const hero=isSaved?`<div class="heading"><h1>我的收藏</h1><p>随时回来，慢慢看。</p></div>`:
  `<section class="hero"><div class="date">${date}</div><h1>今日推荐</h1><p>世界自有它的节奏，<span>你也有你的。</span></p></section>`
- let body=feed.length<=6?feed.slice(offset).concat(feed.slice(0,offset)):feed.slice(offset,offset+6)
- if(!isSaved&&offset>0&&body.length<6&&feed.length>6)body.push(...feed.slice(0,6-body.length))
- if(isSaved)body=feed
+ const body=isSaved?feed:feed.slice(0,12+offset)
+ const remaining=feed.length-body.length
+ const chips=['全部','视频','图文'].map(k=>`<button data-kind="${k}" aria-pressed="${kind===k}">${k==='全部'&&!isSaved?'推荐':k}</button>`)
  root.innerHTML=hero+`
  <div class="bar">
-  <div class="topics">${Object.entries(choices).map(([key,sym])=>`<button data-topic="${esc(key)}" aria-pressed="${topic===key}">${icon(sym,16)}${esc(key)}</button>`).join('')}</div>
-  <div class="actions">
-   ${!isSaved?(feed.length>1?button('refresh','换一批','refresh-cw'):button('explore','探索更多','sparkles')):''}
-   ${button('filter','筛选','list-filter',filter?'active':'')}
-  </div>
+  <div class="formats">${chips.join('')}</div>
+  <button class="sources" data-do="filter" aria-label="筛选来源"><span>${esc(source==='全部'?'全部来源':source)}</span>${icon('chevron-right',15)}</button>
  </div>
- ${filter?`<div class="notice">${esc([kind,source].filter(s=>s!=='全部').join(' · '))} ${button('reset','清除筛选','x')}</div>`:''}
- ${body.length?`<div class="grid">${body.map(card).join('')}</div><div class="end">${isSaved?'已收藏 '+feed.length+' 条':(state.ai.length?'探索结果与岛上选集 · 主题配图':'岛上选集 · 体验内容与主题配图')}${!isSaved&&feed.length>6?button('refresh','换一批','refresh-cw'):''}</div>`:
- isSaved&&!state.saved.length ?empty('还没有收藏','看到喜欢的内容，点一下书签就能留在这里。','<a class="primary" href="#discover">去发现</a>'):
- empty('没有符合条件的内容','可以换个筛选条件，或让 AI 找找新内容。',button('reset','查看全部',null,'primary')+button('explore','AI 探索','sparkles'))}`
- const active=$('.topics [aria-pressed=true]')
- if(active) $('.topics').scrollLeft=active.offsetLeft-$('.topics').offsetLeft-50
+ ${body.length?`<div class="grid">${body.map(card).join('')}</div>
+ <div class="end">${remaining?button('expand','再看 '+Math.min(12,remaining)+' 条',null,'soft'):isSaved?'已收藏 '+feed.length+' 条':(state.ai.length?'探索结果与岛上选集 · 主题配图':'岛上选集 · 主题配图')}</div>`:
+ isSaved&&!state.saved.length ?empty('还没有收藏','看到喜欢的内容，点开「…」就能收藏。','<a class="primary" href="#discover">去发现</a>'):
+ empty('没有符合条件的内容','试试其他来源，或用 AI 探索寻找新内容。',button('reset','查看全部',null,'primary')+button('explore','AI 探索','sparkles'))}`
+ layoutFeed()
 }
 function dialog(title,body){
  modal.innerHTML=`<div class="modal-title"><h2 id="dialogTitle">${title}</h2><button data-do="close" aria-label="关闭" class="ic">${icon('x')}</button></div>${body}`
@@ -116,7 +117,8 @@ function prefs(){
  root.innerHTML=`<section class="prefs">
  <div class="heading"><h1>我的偏好</h1><p>你决定看什么。打开一条内容，不会改变你的长期偏好。</p></div>
  <form id="preferences" class="panel">
- <h3>感兴趣的话题</h3>
+ <h3>我想多看 <small>选填</small></h3>
+ <p class="note">不填也能直接看。点作品旁的心形，孤岛会在这台设备上多推荐类似内容。${learning().topics.size?'最近学到：'+esc([...learning().topics.keys()].slice(0,5).join('、'))+'。':''}</p>
  <div id="interests" class="chips"></div>
  <div class="inputline"><input id="addInterest" maxlength="22" placeholder="添加话题，例如城市漫步" aria-label="添加话题">${button('add','添加','plus','soft').replace('<button','<button type="button"')}</div>
  <h3>我想看什么</h3>
@@ -126,9 +128,9 @@ function prefs(){
  <p class="note">话题会影响选集排序。具体描述和希望少看的内容用于下次 AI 探索。</p>
  <div class="formfoot"><button class="primary" type="submit">保存偏好</button><button type="submit" name="go">保存并探索</button></div>
  </form>
- <div class="panel">${entry('反馈记录',`值得看 ${state.positive.length} 条 · 已隐藏 ${state.blocked.length} 条 · 已减少 ${state.less.length} 种表达`,'feedback','history')}</div></section>`
+ <div class="panel">${entry('连接与设置','服务地址、凭据与返回方式','settings','settings')}${entry('反馈记录',`值得看 ${state.positive.length} 条 · 已隐藏 ${state.blocked.length} 条 · 已减少 ${state.less.length} 种表达`,'feedback','history')}</div></section>`
  const chosen=new Set(state.interests),avoid=new Set(state.avoid)
- const list=new Set([...Object.keys(topics).slice(1),...state.interests])
+ const list=new Set(chosen)
  function chips(el,options,set){
   el.innerHTML=[...options].map(x=>`<button type="button" aria-pressed="${set.has(x)}">${esc(x)}</button>`).join('')
   el.onclick=e=>{
@@ -151,7 +153,7 @@ function prefs(){
  $('[data-do=add]').onclick=add
  $('#preferences').onsubmit=e=>{
   e.preventDefault();add()
-  state.interests=[...chosen]
+  state.interests=[...chosen];state.customTopics=true
   state.avoid=[...avoid]
   state.wish=e.target.elements.wish.value.trim()
   save()
@@ -174,16 +176,30 @@ function hide(style){
   state.blocked=oldBlocked;state.less=oldLess;save();render()
  })
 }
-function filter(){
- const options=(name,list,choice)=>`<select name="${name}">${list.map(x=>`<option ${x===choice?'selected':''}>${esc(x)}</option>`).join('')}</select>`
- dialog('筛选内容',`<form id="filter"><label>形式${options('kind',['全部','视频','图文'],kind)}</label>
- <label>来源${options('source',['全部',...new Set(all().map(sourceOf))],source)}</label>
- <div class="formfoot"><button class="primary">应用筛选</button><button type="button" data-do="reset">重置</button></div></form>`)
- $('#filter').onsubmit=e=>{
-  e.preventDefault()
-  const values=new FormData(e.target)
-  kind=values.get('kind');source=values.get('source');offset=0;modal.close();render()
+// Keep DOM/tab order consistent with the visible waterfall, even after resizing.
+const compact=matchMedia('(min-width: 340px) and (max-width: 740px)')
+const observer=new ResizeObserver(entries=>{
+ if(!compact.matches)return
+ for(const {target} of entries)spanCard(target)
+})
+function spanCard(card){
+ card.style.gridRowEnd='span '+Math.ceil((card.offsetHeight+10)/4)
+}
+function layoutFeed(){
+ observer.disconnect()
+ for(const card of root.querySelectorAll('.card')){
+  if(compact.matches){
+   spanCard(card)
+   observer.observe(card)
+  }else card.style.gridRowEnd=''
  }
+}
+compact.addEventListener('change',layoutFeed)
+function filter(){
+ const feed=page()==='saved'?all().filter(x=>state.saved.includes(x.url)):all().filter(x=>!state.blocked.includes(x.url))
+ const names=[...new Set(feed.map(sourceOf))]
+ dialog('内容来源', ['全部',...names].map(n=>`<button class="row source" data-source="${esc(n)}" aria-pressed="${n===source}">
+  ${n==='全部'?'':mark(n)}<span>${esc(n==='全部'?'全部来源':n)}</span>${n===source?icon('check',17):''}</button>`).join(''))
 }
 function search(){
  dialog('搜索岛上内容',`<input id="keyword" aria-label="搜索内容" placeholder="搜索标题、来源、话题…" autofocus><div id="results"></div>`)
@@ -196,7 +212,7 @@ function search(){
  input.oninput()
 }
 function reset(){
- offset=0;topic=kind=source='全部'
+ offset=0;kind=source='全部'
 }
 function navigate(){
  modal.close()
@@ -216,8 +232,10 @@ document.addEventListener('click',e=>{
  if(!b)return
  const article=b.closest('article')
  if(article) selected=all().find(x=>x.url===article.dataset.url)
- if(b.dataset.topic){
-  topic=b.dataset.topic;offset=0;render();return
+ if(b.dataset.kind||b.dataset.source){
+  if(b.dataset.source){source=b.dataset.source;modal.close()}
+  if(b.dataset.kind)kind=b.dataset.kind
+  offset=0;render();return
  }
  if(b.dataset.list){
   state[b.dataset.list]=state[b.dataset.list].filter(x=>x!==b.dataset.val);save();prefs();feedback();return
@@ -232,17 +250,7 @@ document.addEventListener('click',e=>{
   case 'reset':modal.close();reset();render();break
   case 'feedback':feedback();break
   case 'undo':undo?.();$('#toast').className='';break
-  case 'refresh':{
-   const n=getFeed().length
-   if(n<=6){
-    offset=(offset+1)%n
-    notify('已轮换顺序，可用 AI 探索寻找新内容')
-   }else offset=offset+6>=n?0:offset+6
-   const far=b.closest('.end')
-   render()
-   if(far) $('.bar').scrollIntoView({behavior:'smooth'})
-   break
-  }
+  case 'expand':offset+=12;render();break
   case 'worth':{
    const u=selected.url,was=state.positive.includes(u)
    state.positive=was?state.positive.filter(url=>url!==u):[u,...state.positive].slice(0,80)
@@ -252,20 +260,25 @@ document.addEventListener('click',e=>{
    notify(was?'已撤销反馈':'值得看 · 下次优先类似内容')
    break
   }
+  case 'bookmark':
   case 'save':{
+   const target=article?.querySelector('[data-do=save]')||[...root.querySelectorAll('.card')].find(c=>c.dataset.url===selected.url)?.querySelector('[data-do=save]')
+   if(modal.open)modal.close()
    let u=selected.url,was=state.saved.includes(u)
    state.saved=was?state.saved.filter(x=>x!==u):[u,...state.saved]
    save()
    if(page()==='saved')render()
-   else{
-    b.classList.toggle('marked',!was)
-    b.setAttribute('aria-pressed',!was)
-    b.setAttribute('aria-label',was?'收藏':'取消收藏')
+   else if(target){
+    target.classList.toggle('marked',!was)
+    target.setAttribute('aria-pressed',!was)
+    target.setAttribute('aria-label',was?'收藏':'取消收藏')
    }
    notify(was?'已取消收藏':'已加入收藏');break
   }
   case 'more':
-   dialog('调整这条推荐',`<p class="quote">${esc(selected.title)}</p>
+   dialog('作品选项',`<p class="quote">${esc(selected.title)}</p>
+   ${entry(state.saved.includes(selected.url)?'取消收藏':'收藏作品','保存在本机的收藏页','bookmark','bookmark')}
+   ${entry('推荐理由','查看内容介绍与推荐依据','why','sparkles')}
    ${entry('保留话题，换种讲法','少看「'+esc(selected.style)+'」，保留「'+esc(selected.topic)+'」','style','sliders-horizontal')}
    ${entry('不再显示此条','只隐藏这一条，不影响你的兴趣','hide','eye-off')}
    ${entry('调整长期偏好','修改喜欢的话题和希望少看的内容','prefs','pen-line')}`)
@@ -275,7 +288,8 @@ document.addEventListener('click',e=>{
   case 'prefs':modal.close();location.hash='prefs';break
   case 'why':{
    const {style,topic:t,query,reason}=selected
-   const why=state.interests.includes(t)?'你选择了「'+t+'」作为感兴趣的话题。':'这条内容来自'+(query?(selected.origin||'联网搜索')+'。':'岛上体验选集。')
+   const similar=all().some(p=>p.url!==selected.url&&p.topic===t&&state.positive.includes(p.url)&&!state.blocked.includes(p.url))
+   const why=state.interests.includes(t)?'你选择了「'+t+'」作为感兴趣的话题。':similar?'你标记过类似的作品值得看。':'这条内容来自'+(query?(selected.origin||'联网搜索')+'。':'岛上体验选集。')
    dialog('推荐理由',`<p class="quote">${esc(why)}${esc(reason)}</p>
     <p class="note">${esc(style)} · ${query?'内容以原站为准':'编辑选集，依据本地偏好排序'}。配图仅示意。</p>${entry('调整这条推荐','隐藏此条，或保留话题换种讲法','more','sliders-horizontal')}`)
    break

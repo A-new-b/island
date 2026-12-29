@@ -6,6 +6,7 @@ import httpx
 from fastapi import HTTPException
 
 ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
+WEB_SITES = ("bilibili.com", "youtube.com", "sspai.com", "zhihu.com", "ruanyifeng.com")
 
 
 def extract(output):
@@ -20,7 +21,10 @@ def extract(output):
         if not hit or not hit.get("title"):
             continue
         url = hit["url"]
-        if urlsplit(url).scheme not in ("http","https") or not urlsplit(url).hostname:
+        parsed = urlsplit(url)
+        host = parsed.hostname or ""
+        if parsed.scheme not in ("http", "https") or not any(
+                host == site or host.endswith("." + site) for site in WEB_SITES):
             continue
         results.append(dict(url=url, title=hit["title"][:200], origin="web",
                             topic=str(rec.get("topic") or "探索")[:22],
@@ -41,7 +45,8 @@ async def web_search(client, key, query, topics):
         ]},
         "parameters": {"enable_search": True, "enable_thinking": False,
                        "result_format": "message", "max_tokens": 1800,
-                       "search_options": {"forced_search": True, "enable_source": True,
+                       "search_options": {"assigned_site_list": WEB_SITES,
+                                          "forced_search": True, "enable_source": True,
                                           "enable_citation": True}},
     }
     try:

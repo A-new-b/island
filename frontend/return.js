@@ -18,7 +18,7 @@ function showReturnSetting(){
 function rememberPosition(event){
  const link=event.target.closest('.card a,.result')
  if(!link)return
- const snapshot={page:page(),topic,kind,source,offset,fresh:[...fresh],y:scrollY,
+ const snapshot={page:page(),kind,source,offset,fresh:[...fresh],y:scrollY,
                  url:link.getAttribute('href'),timestamp:Date.now()}
  try{sessionStorage.setItem('lastCard',JSON.stringify(snapshot))}catch{}
  if(overlay!==null)link.target='_self'
@@ -29,7 +29,7 @@ function restorePosition(){
  let s
  try{s=JSON.parse(sessionStorage.getItem('lastCard'));sessionStorage.removeItem('lastCard')}catch{}
  if(!s||s.page!==page()||Date.now()-s.timestamp>86400000)return
- topic=s.topic;kind=s.kind;source=s.source;offset=s.offset;fresh=new Set(s.fresh)
+ kind=s.kind;source=s.source;offset=s.offset;fresh=new Set(s.fresh)
  render()
  requestAnimationFrame(()=>scrollTo(0,s.y))
 }
