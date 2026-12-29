@@ -47,8 +47,17 @@ object Sources {
         else -> "博客"
     }
 
-    fun kind(url: String): String {
-        val parsed = url.toHttpUrlOrNull() ?: return "图文"
+    internal data class Address(val id: String, val source: String, val kind: String)
+
+    /** A decoded Work used to parse the same URL three times on every cold start. */
+    internal fun describe(url: String): Address {
+        val parsed = safeUrl(url) ?: return Address(url, name(url), kind(url))
+        return Address(identity(parsed) ?: url, source(parsed.host), kind(parsed))
+    }
+
+    fun kind(url: String): String = url.toHttpUrlOrNull()?.let(::kind) ?: "图文"
+
+    private fun kind(parsed: HttpUrl): String {
         return when (source(parsed.host)) {
             "YouTube" -> "视频"
             "GitHub" -> "项目"
@@ -74,8 +83,9 @@ object Sources {
         return raw.toHttpUrlOrNull()?.takeIf { it.host == host && it.port == 443 }
     }
 
-    fun identity(url: String): String? {
-        val u = safeUrl(url) ?: return null
+    fun identity(url: String): String? = safeUrl(url)?.let(::identity)
+
+    private fun identity(u: HttpUrl): String? {
         val p = u.pathSegments.dropLastWhile { it.isEmpty() }
         return when (val host = u.host) {
             in biliHosts -> bilibili(u, p)

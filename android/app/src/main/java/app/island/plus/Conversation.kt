@@ -75,8 +75,8 @@ fun Conversation(
     val limit = if (search) 600 else 1200
     val exhausted = !demo && remaining <= 0
     val local = !search && CardExplanation.recognizes(draft)
-    val requested = remember(search, draft) {
-        if (search && draft.length <= 600) RequestedSource.read(draft) else null
+    val requested = remember(search, draft, messages) {
+        if (search && draft.length <= 600) RequestedSource.forTurn(messages, draft) else null
     }
     val mismatch = !unfiltered && RequestedSource.conflicts(sourceFilter, requested)
     val allowed = !busy && !mismatch && (!exhausted || local) && draft.isNotBlank() && draft.length <= limit

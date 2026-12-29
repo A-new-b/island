@@ -71,6 +71,12 @@ object Outbound {
         }
     }
 
+    internal fun copy(context: Context, label: String, text: String): Boolean = try {
+        val board = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        board.setPrimaryClip(ClipData.newPlainText(label, text))
+        true
+    } catch (_: RuntimeException) { false }
+
     /** Success means the OS accepted the action, not that another app loaded the work. */
     fun open(activity: Activity, url: String, mode: String, overlay: Boolean, gull: Boolean): Boolean {
         val uri = webUri(url) ?: return false
@@ -78,8 +84,7 @@ object Outbound {
         return try {
             val intent = when (mode) {
                 "copy" -> {
-                    val board = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    board.setPrimaryClip(ClipData.newPlainText("作品链接", url))
+                    if (!copy(activity, "作品链接", url)) return false
                     if (Build.VERSION.SDK_INT < 33) {
                         Toast.makeText(activity, "已复制链接", Toast.LENGTH_SHORT).show()
                     }

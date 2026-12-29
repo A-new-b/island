@@ -4,6 +4,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OneSearchTest {
+    private fun turn(p: Profile, text: String, success: Boolean = true) =
+        Dialogue.end(Dialogue.begin(p, text), text, "收到", false, true, success)
+
+    @Test fun acknowledgedFollowUpUsesTheSameSiteForHintsDispatchAndRelaxation() {
+        val original = turn(Profile(source = "博客"), "只找 GitHub 开源阅读器")
+        val history = turn(original, "再找两条")
+        val site = RequestedSource.forTurn(history.messages, "还有吗")
+        assertEquals("GitHub", site)
+        assertTrue(RequestedSource.conflicts(original.source, site))
+        val retry = Relaxation("还有吗", listOf(repo, blog), site)
+        val once = history.forQuestion(retry.requested, true)
+        assertEquals(site, once.source)
+        assertEquals(listOf(repo), Browse.matches(once, retry.choices, false, retry.query, true, retry.requested))
+        assertEquals("博客", once.resumeList().source)
+    }
+
+    @Test fun laterRequestCanReplaceOrCancelAnInheritedPlatform() {
+        val original = turn(Profile(), "只找 GitHub 开源阅读器")
+        assertEquals("B站", RequestedSource.forTurn(original.messages, "只看 B站"))
+        assertNull(RequestedSource.forTurn(original.messages, "不要 GitHub"))
+        assertNull(RequestedSource.forTurn(original.messages, "新话题，街拍"))
+        assertNull(RequestedSource.forTurn(original.messages, "摄影"))
+        assertNull(RequestedSource.forTurn(turn(original, "不要 GitHub").messages, "再来两个"))
+        assertNull(RequestedSource.forTurn(turn(original, "再来两个", false).messages, "继续"))
+        assertEquals("博客", RequestedSource.forTurn(turn(original, "只看博客").messages, "再来两个"))
+    }
+
     @Test fun oneClearDestinationOnly() {
         for ((input, site) in mapOf(
             "只找 GitHub 开源阅读器" to "GitHub", "请只在 B 站上找街拍" to "B站",

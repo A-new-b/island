@@ -35,6 +35,14 @@ internal object RequestedSource {
         return null
     }
 
+    /** Follow the last unambiguous platform in the same acknowledged search. Any mention
+     * in a newer turn (including "不要 GitHub") stops further inheritance. */
+    fun forTurn(messages: List<Line>, text: String): String? {
+        val turns = Dialogue.history(messages, text, true) + text
+        val mention = turns.lastOrNull { word.containsMatchIn(spacedB.replace(it.lowercase(), "b站")) }
+        return mention?.let(::read)
+    }
+
     fun conflicts(filter: String, request: String?) =
         request != null && filter != "全部" && filter != request
 }

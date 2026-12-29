@@ -39,10 +39,11 @@ internal object Browse {
 
     fun mayExtend(p: Profile) = !p.exhausted && p.feed.size < LIMIT
 
-    fun matches(p: Profile, candidates: List<Work>, auto: Boolean, text: String, live: Boolean): List<Work> {
+    fun matches(p: Profile, candidates: List<Work>, auto: Boolean, text: String, live: Boolean,
+                requested: String? = RequestedSource.read(text)): List<Work> {
         val ranked = p.rank(candidates, auto, text)
         if (!live) return ranked.filter(DemoMatch(text)::matches)
-        val requested = RequestedSource.read(text) ?: return ranked
+        if (requested == null) return ranked
         return ranked.filter { it.source == requested }
     }
 
@@ -75,6 +76,7 @@ internal object Browse {
     }
 }
 
-internal data class Relaxation(val query: String, val choices: List<Work>) {
+internal data class Relaxation(val query: String, val choices: List<Work>,
+                               val requested: String? = RequestedSource.read(query)) {
     val label: String get() = if (choices.isEmpty()) "重新联网 · 用 1 次" else "另有 ${choices.size} 条 · 免次数"
 }

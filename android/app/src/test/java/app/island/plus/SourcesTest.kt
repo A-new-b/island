@@ -8,6 +8,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SourcesTest {
+    @Test fun fallbackSearchIdentifiersStripTrackingAndNeverInventATitle() {
+        val bv = SearchHint.from("https://m.bilibili.com/video/BV1ncLw6LEiD/?p=2&ts=PRIVATE")
+        assertEquals(SearchHint("BV 号", "BV1ncLw6LEiD", "B 站"), bv)
+        assertEquals("复制 BV 号", bv?.copyAction)
+        assertEquals("av32809", SearchHint.from("https://www.bilibili.com/video/av32809")?.text)
+        val repo = SearchHint.from("https://github.com/Prof18/RSS-Parser/releases/tag/6.2.0?token=PRIVATE")
+        assertEquals(SearchHint("仓库名", "prof18/rss-parser", "GitHub"), repo)
+        assertEquals("复制仓库名", repo?.copyAction)
+        assertNull(SearchHint.from("https://github.com/Prof18"))
+        assertNull(SearchHint.from("https://github.com.example.org/Prof18/RSS-Parser"))
+        assertNull(SearchHint.from("https://www.bilibili.com/opus/455121707084189523"))
+        assertNull(SearchHint.from("https://example.org/video/BV1ncLw6LEiD"))
+        assertNull(SearchHint.from("https://mp.weixin.qq.com/s/sYilAfmnP29AQ9Z3ZShCUg"))
+    }
+
+    @Test fun workAndDirectClassificationStayConsistentAcrossCopiesAndRestore() {
+        val samples = Demo.items + listOf("https://github.com/", "https://b23.tv/abc",
+            "https://www.bilibili.com/video/BV1ncLw6LEiD/?p=2", "https://youtu.be/1oB1oDrDkHM", "bad-url"
+        ).map { Demo.items.first().copy(url = it) }
+        val state = IslandState().update(Profile(feed = samples))
+        for (w in LocalFormat.decode(LocalFormat.encode(state)).profile.feed) {
+            assertEquals(Sources.identity(w.url) ?: w.url, w.id)
+            assertEquals(Sources.name(w.url), w.source)
+            assertEquals(Sources.kind(w.url), w.kind)
+        }
+        assertTrue(LocalFormat.encode(state).none { it.payload.contains("\"address\":") })
+    }
+
     private val video = "https://www.bilibili.com/video/BV1ncLw6LEiD/"
     private val note = "68c3e15a000000001b022342"
     private val youtube = "1oB1oDrDkHM"

@@ -181,8 +181,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // The previous response already contains eligible works. Reuse it without a second network turn.
-        val next = state.profile.forQuestion(RequestedSource.read(choice.query), true)
-        val list = Browse.matches(next, choice.choices, state.auto, choice.query, state.real)
+        val next = state.profile.forQuestion(choice.requested, true)
+        val list = Browse.matches(next, choice.choices, state.auto, choice.query, state.real, choice.requested)
         if (list.isEmpty()) {
             conflict = null
             notifyUser("这些候选已被排除，请换个方向")
@@ -404,7 +404,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ask(text: String, search: Boolean, ignoreOnce: Boolean = false): Boolean {
         if (busy || !ready || configuring || text.isBlank()) return false
-        if (search && !ignoreOnce && RequestedSource.conflicts(state.profile.resumeList().source, RequestedSource.read(text))) {
+        if (search && !ignoreOnce && RequestedSource.conflicts(state.profile.resumeList().source,
+                RequestedSource.forTurn(state.profile.messages, text))) {
             notifyUser("指定平台与当前筛选不同，点「忽略一次」再发送")
             return false
         }
@@ -461,7 +462,13 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                         fromChat: Boolean = false, ignoreOnce: Boolean = false, prefetch: Boolean = false) {
         if (busy || !ready || configuring) return
         val s = state
-        val requested = if (search && fromChat) RequestedSource.read(text) else null
+        val retry = conflict?.takeIf { fromChat && ignoreOnce && it.query == text }
+        val requested = when {
+            !search -> null
+            retry != null -> retry.requested
+            fromChat -> RequestedSource.forTurn(s.profile.messages, text)
+            else -> RequestedSource.read(text)
+        }
         val p = if (search && fromChat) s.profile.forQuestion(requested, ignoreOnce) else s.profile
         if (s.real && !hasKey) { if (!daily) access = true;return }
         if (s.real && used >= s.limit) { notifyUser("今天的 AI 次数已用完，可查看缓存或调整上限");return }
@@ -507,7 +514,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 if (!current()) return@launch
                 val now = if (fromChat) state.profile.forQuestion(requested, ignoreOnce) else state.profile
                 val previousIds = now.feed.mapTo(hashSetOf()) { it.id }
-                val all = Browse.matches(now, candidates, s.auto, effective, s.real)
+                val all = Browse.matches(now, candidates, s.auto, effective, s.real, requested)
                 val sorted = all.filter(now::accepts)
                 val fresh = if (append) sorted.filterNot { it.id in previousIds || it.id in now.seen }
                     else sorted.sortedBy { when { it.id in now.seen -> 2; !fromChat && it.id in previousIds -> 1; else -> 0 } }
@@ -515,7 +522,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 if (batch.isEmpty()) {
                     if (append) update(now.copy(exhausted = true))
                     if (fromChat && !ignoreOnce && now.relaxable(requested) && (all.isNotEmpty() || s.real)) {
-                        conflict = Relaxation(effective, all)
+                        conflict = Relaxation(effective, all, requested)
                     }
                     val tip = when {
                         append -> "暂时没有新作品了"
@@ -547,7 +554,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     else -> "这次没有完成，请稍后再试"
                 }
                 if (fromChat && search && !ignoreOnce && p.relaxable(requested) &&
-                    e is NoSources) conflict = Relaxation(effective, emptyList())
+                    e is NoSources) conflict = Relaxation(effective, emptyList(), requested)
                 if (fromChat) addReply(message) else notifyUser(message)
             } finally {
                 if (current()) { busy = false; appending = false; running = null }

@@ -9,9 +9,10 @@ data class Work(
     val url: String, val title: String, val topic: String, val style: String,
     val reason: String, val photo: String, val demo: Boolean = false
 ) {
-    @kotlinx.serialization.Transient val id: String = Sources.identity(url) ?: url
-    @kotlinx.serialization.Transient val source: String = Sources.name(url)
-    @kotlinx.serialization.Transient val kind: String = Sources.kind(url)
+    @kotlinx.serialization.Transient private val address = Sources.describe(url)
+    val id: String get() = address.id
+    val source: String get() = address.source
+    val kind: String get() = address.kind
     fun bookmark() = copy(reason = "", topic = "", style = "", photo = "lake")
 }
 

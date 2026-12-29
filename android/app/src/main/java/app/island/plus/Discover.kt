@@ -161,7 +161,10 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
     val color = MaterialTheme.colorScheme
     val filtering = p.source != "全部" || p.topic != "全部" || p.format != "全部"
-    val active = listOf(p.source,p.format,p.topic).filterNot { it == "全部" }.joinToString(" · ")
+    val active = remember(p.query, p.source, p.format, p.topic) {
+        val source = p.source.takeUnless { it == RequestedSource.read(p.query) }
+        listOfNotNull(source, p.format, p.topic).filterNot { it == "全部" }.joinToString(" · ")
+    }
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = vm.busy && !vm.appending && !saved && !vm.chat,
             onRefresh = { if (!saved && !searching) vm.refresh() }, modifier = Modifier.fillMaxSize()) {
@@ -321,6 +324,7 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(w.title,fontWeight = FontWeight.SemiBold)
                 if (w.reason.isNotBlank()) Text(w.reason)
+                if (!saved) CardExplanation.overlap(w, s)?.let { Text(it, color = color.primary) }
                 if (s.auto && !saved) p.weights()[w.topic]?.let { Text("本档案的「${w.topic}」兴趣权重为 $it，可在偏好中纠正。") }
                 Text(if (w.demo) "本地演示 · 人工选集 · 主题配图" else "百炼联网检索 · 按来源摘要整理 · 主题配图", color = color.primary)
                 Text(w.url, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)

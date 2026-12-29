@@ -31,16 +31,18 @@ internal object Dialogue {
         return "$earlier，$current"
     }
 
-    fun history(p: Profile, text: String, search: Boolean): List<String> {
+    fun history(p: Profile, text: String, search: Boolean): List<String> = history(p.messages, text, search)
+
+    fun history(messages: List<Line>, text: String, search: Boolean): List<String> {
         val current = text.trim()
         if (current.isEmpty() || reset.containsMatchIn(current)) return emptyList()
         if (search && !followUp.containsMatchIn(current)) return emptyList()
         val purpose = if (search) SEARCH else CHAT
         val results = mutableListOf<String>()
-        var i = p.messages.lastIndex
+        var i = messages.lastIndex
         while (i > 0 && results.size < 4) {
-            val answer = p.messages[i]
-            val question = p.messages[i - 1]
+            val answer = messages[i]
+            val question = messages[i - 1]
             if (answer.local || question.local || answer.mine || !question.mine ||
                 answer.scope != purpose || question.scope != purpose) break
             if (!search) results.add(answer.text)

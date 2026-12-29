@@ -250,15 +250,28 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text(work.title, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
+                        val hint = remember(work.url) { SearchHint.from(work.url) }
+                        if (hint != null) {
+                            Text("打不开时，可${hint.copyAction}，去 ${hint.where} 搜索。",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
                         val options = buildList {
                             if (Outbound.canOpenNative(this@MainActivity, work.url)) add("native" to "用原 App 重试")
                             add("preview" to "预览原文")
+                            if (hint != null) add("identifier" to hint.copyAction)
                             add("chooser" to "选择其他应用")
                             add("copy" to "复制链接")
                             add("share" to "分享原作")
                         }
                         for ((mode, label) in options) {
-                            TextButton(onClick = { open(work, anchor, mode) }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                            TextButton(onClick = {
+                                if (mode == "identifier" && hint != null) {
+                                    if (Outbound.copy(this@MainActivity, hint.label, hint.text)) {
+                                        alternative = null
+                                        vm.notifyUser("已${hint.copyAction}，可去 ${hint.where} 搜索")
+                                    } else vm.notifyUser("复制失败，试试其他打开方式")
+                                } else open(work, anchor, mode)
+                            }, modifier = Modifier.fillMaxWidth()) { Text(label) }
                         }
                     }
                 }, confirmButton = { TextButton(onClick = { alternative = null }) { Text("关闭") } })
