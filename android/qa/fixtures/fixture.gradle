@@ -1,0 +1,17 @@
+// Dedicated data set with its own UID. No application built with this flag is a trial release.
+android {
+    defaultConfig {
+        testInstrumentationRunner 'app.island.plus.PilotRunner'
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.fixture' }
+    }
+    sourceSets {
+        androidTest.java.srcDir '../qa/fixtures/src'
+    }
+}
+// Align the test runner's legacy Kotlin JDK compatibility artifacts with the tested debug application.
+dependencies {
+    androidTestImplementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0'
+    androidTestImplementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.0'
+}

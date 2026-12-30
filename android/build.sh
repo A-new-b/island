@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 tools=${BUILD_TOOLS:-"$sdk/build-tools/35.0.0"}
 android=${ANDROID_JAR:-"$sdk/platforms/android-35/android.jar"}
-src=app/src/main
+src=mobile/src/main
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mkdir -p build "$out/res/drawable-nodpi" "$out/classes" "$out/assets/web"

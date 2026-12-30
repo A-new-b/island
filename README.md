@@ -23,13 +23,21 @@
 从一条作品点「找相似」，先看本机结果，也能再查订阅库。主动搜索单独显示，关掉结果回到原来的位置。数据保存在各端，不自动同步。
 
 - **Web**：在浏览器打开原文，返回原标签页继续看。
-- **Android**：当前保留 v0.3 WebView 兼容版。在「偏好 → 连接与设置」里开启悬浮窗并授权，点开作品后轻触小岛返回，拖动移位，长按收起。
+- **Android WebView**：v0.3 兼容外壳加载 v0.4 前端。在「偏好 → 连接与设置」里开启悬浮窗并授权，点开作品后轻触小岛返回，拖动移位，长按收起。
 - **桌面**：Windows 和 Linux 客户端通过系统打开链接，点置顶窗的星号收藏原作，点「返回」继续浏览。
 - **自托管**：连接 Island Server 即可加载订阅库，查看来源是否更新。可选择启用向量服务与百炼联网搜索。独立模式无需部署后端。
 
-[构建与自托管指南](docs/development.md) · [前端](frontend/) · [后端](backend/) · [Android](android/) · [桌面](desktop/)
+[构建与自托管指南](docs/development.md) · [前端](frontend/) · [后端](backend/) · [WebView](android/mobile/) · [桌面](desktop/)
 
-## 界面设计
+## Android 原生试用版 V23
+
+集成分支同时保留 [Kotlin / Compose 客户端](android/README.md)。它有独立的单列界面、模型设置、兴趣档案和 AI 收藏夹，尚未接入 v0.4 服务。V23 的播放器与字幕属于该试用版，不是 Web 或桌面版的功能。
+
+原生版 `app.island.plus` 和 WebView 版 `app.island.mobile` 可并存，数据不互通。更新前请核对包名与签名。
+
+[上手说明](project-memory/phases/android-v23/current-handoff.md) · [版本记录](project-memory/phases/android-v23/version-history.md) · [复测工具](android/qa/README.md)
+
+## v0.4 界面预览
 
 [手机预览](previews/Island-mobile.jpg) · [桌面预览](previews/Island-desktop.jpg)
 
