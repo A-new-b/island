@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+
+    <!-- Atlantic sky and glints -->
+    <path
+        android:fillColor="#DBF1FA"
+        android:pathData="M64,1 A63,63 0,1 1,64,127 A63,63 0,1 1,64,1 Z" />
+    <path
+        android:fillColor="#B6DEEF"
+        android:pathData="M1,65 Q21,76 49,66 T92,66 Q110,72 127,64 A63,63 0,0 1,1,65 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,30 Q26,37 31,38 Q25,39 24,45 Q23,39 17,38 Q23,37 24,30 Z M108,28 L110,33 L115,35 L110,37 L108,43 L106,37 L101,35 L106,33 Z" />
+    <path
+        android:strokeColor="#FFAD4D"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M99,21 L102,18 M18,51 L12,48" />
+
+    <!-- Skyward wing -->
+    <path
+        android:fillColor="#FFFCF3"
+        android:strokeColor="#194259"
+        android:strokeWidth="3.3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M49,80 Q34,79 21,56 C18,50 12,53 14,64 C8,64 8,75 15,82 Q10,91 35,97 L50,97 Z" />
+    <path
+        android:fillColor="#A0C7DD"
+        android:pathData="M15.5,64 Q22,73 29,75 Q31,74 23,61 Q19,51 16,55 Q14,58 15.5,64 Z M12.2,68 Q19,72 22,79 Q22,83 15.5,81 Q11,75 12.2,68 Z" />
+    <path
+        android:strokeColor="#194259"
+        android:strokeWidth="2.3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M15,64 Q17,70 23,73 M15,82 L21,84" />
+
+    <!-- Round white breast -->
+    <path
+        android:fillColor="#FFFCF3"
+        android:strokeColor="#194259"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M49,68 Q25,94 39,112 Q55,128 82,116 C104,111 106,89 87,72 Z" />
+    <path
+        android:fillColor="#DCEBF3"
+        android:pathData="M82,88 Q75,104 93,109 Q104,98 91,82 Z" />
+    <path
+        android:fillColor="#90B8D0"
+        android:strokeColor="#194259"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M83,87 Q95,78 107,94 L109,103 Q108,108 102,107 Q99,112 94,109 Q84,111 81,98 Q79,93 83,87 Z" />
+    <path
+        android:strokeColor="#194259"
+        android:strokeWidth="2.3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M96,99 L102,106 M89,102 L94,108" />
+
+    <!-- Windblown sailor scarf -->
+    <path
+        android:fillColor="#E96745"
+        android:strokeColor="#194259"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M42,79 Q25,79 18,95 L27,94 L26,102 Q40,97 46,84 Z" />
+    <path
+        android:fillColor="#F37C49"
+        android:strokeColor="#194259"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M38,72 Q58,80 91,70 L92,79 Q70,91 56,97 Q44,92 37,83 Z" />
+    <path
+        android:strokeColor="#FFF9E9"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M43,81 Q50,89 56,90 L79,82" />
+    <path
+        android:fillColor="#FFCF59"
+        android:strokeColor="#194259"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M38,74 C47,74 50,83 42,87 Q34,90 32,83 Q31,76 38,74 Z" />
+
+    <!-- Head and swept feathers -->
+    <path
+        android:fillColor="#FFFCF3"
+        android:strokeColor="#194259"
+        android:strokeWidth="3.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M33,55 C28,14 92,9 98,47 Q100,59 95,68 C88,82 45,84 34,69 L27,68 L33,62 L25,60 Z" />
+    <path
+        android:fillColor="#D8E9F1"
+        android:pathData="M35,51 Q35,30 60,27 L80,30 Q57,31 47,47 Q41,57 35,58 Z" />
+    <path
+        android:fillColor="#194259"
+        android:pathData="M54,46 C61,46 62,61 54,61 C47,61 47,46 54,46 Z M85,44 C91,44 92,57 85,57 C79,57 79,44 85,44 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M53,48 A2,2 0,1 1,53,52 A2,2 0,1 1,53,48 Z M84,46 A1.8,1.8 0,1 1,84,49.6 A1.8,1.8 0,1 1,84,46 Z" />
+    <path
+        android:fillColor="#FFA08C"
+        android:pathData="M38,62 C38,57 51,57 51,62 C51,67 38,67 38,62 Z" />
+    <path
+        android:fillColor="#E56C39"
+        android:strokeColor="#194259"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M67,60 L102,61 Q95,73 81,71 Q70,70 67,60 Z" />
+    <path
+        android:fillColor="#FFB43C"
+        android:strokeColor="#194259"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M66,59 Q74,49 87,55 Q113,51 116,61 Q96,63 80,65 Q71,65 66,59 Z" />
+    <path
+        android:strokeColor="#BF562E"
+        android:strokeWidth="2.3"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M78,58 L81,58" />
+
+    <!-- Sailor cap -->
+    <path
+        android:fillColor="#FFFCF3"
+        android:strokeColor="#194259"
+        android:strokeWidth="3.1"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M39,32 Q26,26 36,19 Q54,6 75,11 Q85,13 77,23 L74,30 L42,40 Z" />
+    <path
+        android:fillColor="#286F92"
+        android:strokeColor="#194259"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M38,29 Q58,17 77,20 L77,29 Q60,27 41,39 Z" />
+    <path
+        android:fillColor="#194259"
+        android:pathData="M42,38 Q58,25 77,26 L88,31 Q80,36 63,34 Q55,34 42,38 Z" />
+    <path
+        android:fillColor="#FFCF59"
+        android:strokeColor="#194259"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M57,15 A8,8 0,1 1,57,31 A8,8 0,1 1,57,15 Z" />
+    <path
+        android:strokeColor="#194259"
+        android:strokeWidth="1.9"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M57,19 L57,27 M54.5,22 L59.5,22 M53,24 Q57,30 61,24" />
+
+    <!-- Foam at the waterline -->
+    <path
+        android:fillColor="#529DBD"
+        android:pathData="M16,105 Q29,112 41,105 Q54,115 67,105 Q79,115 91,105 Q101,111 113,104 A63,63 0,0 1,16,105 Z" />
+    <path
+        android:strokeColor="#194259"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M21,106 Q31,112 41,105 Q54,115 67,105 Q79,115 91,105 Q101,111 109,106" />
+    <path
+        android:strokeColor="#D9F3FC"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M41,115 Q47,119 53,115 Q59,119 65,115 M76,117 Q81,119 86,115" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M113,79 L115,84 L119,86 L115,88 L113,93 L111,88 L107,86 L111,84 Z" />
+</vector>

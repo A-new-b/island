@@ -12,7 +12,9 @@ python3 -m http.server 4173 --directory frontend --bind 127.0.0.1
 
 打开 http://127.0.0.1:4173 。文件预览器可能不执行 JavaScript；直接打开文件也不能默认跨域连接自建服务。
 
-## Android 8.0+
+## Android 8.0+ · v0.3 WebView
+
+此命令构建 `android/mobile/src/main` 下的 `app.island.mobile`，内嵌当前 `frontend/`。如需构建 Kotlin 原生试用版 V23（`app.island.plus`），请参阅 [Android 构建说明](../android/README.md)。两个应用的数据各自独立。
 
 Linux 或 macOS，准备 JDK 17+、zip、Android SDK Platform 35 和 Build Tools 35.0.0。设置 ANDROID_HOME，或分别指定 ANDROID_JAR 和 BUILD_TOOLS。
 
