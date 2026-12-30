@@ -22,6 +22,7 @@ function status(){
 function settings(){
  const address=connection?.url||state.server||(/^https?:$/.test(location.protocol)?location.origin:'')
  dialog('连接与设置',`
+ ${connection?.info.similar?entry('订阅库状态',esc(status()),'source-status','globe'):''}
  <div id="return-pref"></div>
  <div class="switcher">
  <button data-pane="local" aria-pressed="${!connection}">独立模式</button>
@@ -36,7 +37,7 @@ function settings(){
  <b>Island Server</b>
  <label>服务地址<input type="url" name="url" placeholder="https://island.example.com" value="${esc(address)}"></label>
  <label>访问令牌<input name="token" type="password" autocomplete="off" placeholder="${connection?'留空沿用当前令牌':'由服务管理员提供，非模型 Key'}"></label>
- <p class="note">仅连接信任的服务。服务器接收搜索词与所选话题，不接收收藏、反馈或个人模型 Key。${connection?esc(status()):''}</p>
+ <p class="note">连接后自动加载订阅。只发送本次查询和手选话题，不同步历史、收藏和个人模型 Key。${connection?esc(status()):''}</p>
  </div>
  <p class="note">只记住地址。密钥与访问令牌在页面重载后清除。</p>
  <p class="error" role="alert"></p>
@@ -73,26 +74,18 @@ function settings(){
     apiKey=f.elements.key.value.trim()||apiKey
     connection=null
    }
-   modal.close();notify(status())
+   serverOffset=0
+   modal.close()
+   if(page()!=='prefs')render()
+   notify(status())
+   if(connection)refreshFeed()
   }catch(ex){
    error.textContent=ex instanceof TypeError?'连接失败，请确认地址、证书与跨域设置':ex.message
   }finally{submit.disabled=false;tab(!f.elements.url.disabled)}
  }
  if($('#forget'))$('#forget').onclick=()=>{
-  apiKey='';connection=null;delete state.server;save();modal.close();notify('已清除凭据')
+  apiKey='';connection=null;delete state.server;save();modal.close();if(page()!=='prefs')render();notify('已清除凭据')
  }
-}
-async function serverItems(query,web,signal){
- const result=await serverCall(connection,query?'search':'discover',{
-  q:query,web,topics:state.interests.slice(0,20)
- },signal)
- connection.info.used=result.used
- return result.items.map((x,i)=>({
-  title:String(x.title||''),url:x.url,topic:String(x.topic||'探索').slice(0,22),
-  reason:String(x.reason||'点击查看原文'),style:String(x.style||'作品').slice(0,22),
-  origin:x.origin==='rss'?'订阅源':'联网搜索',query:query||'主题探索',
-  photo:cover(x.topic,i)
- }))
 }
 function cover(topic,i){
  const map={'摄影':'camera','编程':'pc','手作':'wood','生活':'book','自然':'forest'}

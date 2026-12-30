@@ -14,10 +14,13 @@ function showReturnSetting(){
   else location.href='island://overlay/'+(overlay?'off':'on')
  }
 }
+let outboundItem
 // Only local assets run in the Android WebView. Links open with the OS.
 function rememberPosition(event){
  const link=event.target.closest('.card a,.result')
  if(!link)return
+ const url=link.getAttribute('href')
+ outboundItem=[...all(),...matches].find(item=>item.url===url)
  const snapshot={page:page(),kind,source,offset,fresh:[...fresh],y:scrollY,
                  url:link.getAttribute('href'),timestamp:Date.now()}
  try{sessionStorage.setItem('lastCard',JSON.stringify(snapshot))}catch{}
@@ -33,4 +36,15 @@ function restorePosition(){
  render()
  requestAnimationFrame(()=>scrollTo(0,s.y))
 }
-if(window.islandDesktop)window.islandDesktop.onOverlay(nativeStatus)
+if(window.islandDesktop){
+ window.islandDesktop.onOverlay(nativeStatus)
+ window.islandDesktop.onSave(url=>{
+  const item=outboundItem
+  if(!item||new URL(item.url).href!==url)return
+  if(!state.saved.includes(item.url))toggleSaved(item)
+  for(const card of document.querySelectorAll('article[data-url]')){
+   if(card.dataset.url===item.url)paintSaved(card.querySelector('[data-do=save],[data-do=save-hit]'),item.url)
+  }
+  window.islandDesktop.saved(true)
+ })
+}

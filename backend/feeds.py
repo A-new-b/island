@@ -3,9 +3,11 @@ import asyncio
 import html
 import logging
 import re
-import sqlite3
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlsplit
+
+from catalog import make_item, store_batch, record_failure
 
 import httpx
 from defusedxml import ElementTree as ET
@@ -34,22 +36,17 @@ def parse_feed(data, source):
                 pass
         summary = clean(item.findtext("summary") or item.findtext("description")
                         or item.findtext("content"))
-        yield (url, title[:200], summary[:240], date[:32], source)
+        try:
+            when = datetime.fromisoformat(date.replace("Z", "+00:00"))
+            date = when.replace(tzinfo=when.tzinfo or timezone.utc).astimezone(timezone.utc).isoformat()
+        except ValueError:
+            date = ""
+        entry = make_item(url, title, summary, date)
+        if entry:
+            yield entry
 
 
-def connect(path):
-    db = sqlite3.connect(path)
-    db.row_factory = sqlite3.Row
-    db.executescript("""
-        CREATE TABLE IF NOT EXISTS items (
-            url TEXT PRIMARY KEY, title TEXT, summary TEXT, published TEXT, source TEXT);
-        CREATE TABLE IF NOT EXISTS usage (
-            user INTEGER, day TEXT, spent INTEGER, PRIMARY KEY(user,day));
-    """)
-    return db
-
-
-async def refresh(db, client, source):
+async def refresh(db, client, source, limit):
     try:
         async with client.stream("GET", source, follow_redirects=True) as response:
             response.raise_for_status()
@@ -59,29 +56,18 @@ async def refresh(db, client, source):
                 if len(data) > 4_000_000:
                     raise ValueError("Feed exceeds 4 MB")
         entries = list(parse_feed(data, source))
-        if entries:
-            with db:
-                db.execute("DELETE FROM items WHERE source = ?", (source,))
-                db.executemany("INSERT OR REPLACE INTO items VALUES(?,?,?,?,?)", entries)
-    except (httpx.HTTPError, ET.ParseError, ValueError) as exc:
+        if not entries:
+            record_failure(db, source, "empty")
+            return
+        store_batch(db, source, entries, limit)
+    except (httpx.HTTPError, ET.ParseError, ValueError, LookupError) as exc:
+        record_failure(db, source, "unavailable")
         logging.warning("Feed %s: %s", urlsplit(source).hostname, type(exc).__name__)
 
 
-async def collect(db, client, sources, interval):
+async def collect(db, client, sources, interval, limit, index):
     while True:
-        await asyncio.gather(*(refresh(db, client, url) for url in sources))
+        await asyncio.gather(*(refresh(db, client, url, limit) for url in sources))
+        if index.endpoint:
+            await index.refresh(db, client)
         await asyncio.sleep(interval)
-
-
-def candidates(db, terms, topics):
-    ranked = []
-    for row in db.execute("SELECT * FROM items ORDER BY published DESC"):
-        text = (row["title"] + row["summary"]).lower()
-        matches = [term for term in terms if term.lower() in text]
-        if terms and not matches:
-            continue
-        topic = next((tag for tag in topics if tag.lower() in text), "订阅")
-        ranked.append((len(matches), dict(url=row["url"], title=row["title"],
-                       reason=row["summary"] or "来自订阅源，点击阅读原文。", topic=topic,
-                       style="订阅文章", published=row["published"], origin="rss")))
-    return [item for _, item in sorted(ranked, key=lambda pair: -pair[0])[:24]]

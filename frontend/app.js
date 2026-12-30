@@ -10,7 +10,10 @@ try { Object.assign(state,JSON.parse(localStorage.getItem('island-v1'))) } catch
 if(!state.customTopics&&state.interests.join('/')==='摄影/编程/生活/自然/手作')state.interests=[]
 let kind='全部',source='全部',offset=0,keyword='',timer,undo
 const page=()=>Object.hasOwn(routes,location.hash.slice(1)) ? location.hash.slice(1) : 'discover'
-const all=()=>[...state.ai,...library.filter(x=>!state.ai.some(y=>y.url===x.url))]
+const all=()=>{
+ const kept=new Set(state.ai.map(x=>x.url))
+ return [...state.ai,...library.filter(x=>!kept.has(x.url))]
+}
 function save(){
  try {localStorage.setItem('island-v1',JSON.stringify(state))}
  catch {notify('浏览器未允许保存，改动仅在本页有效')}
@@ -24,10 +27,10 @@ function notify(msg,action){
 }
 function sourceOf(x){
  const host=new URL(x.url).hostname.replace(/^www\./,'')
- const platforms={'bilibili.com':'哔哩哔哩','youtube.com':'YouTube','youtu.be':'YouTube','sspai.com':'少数派','ruanyifeng.com':'阮一峰的网络日志','zhihu.com':'知乎','xiaohongshu.com':'小红书','douyin.com':'抖音'}
+ const platforms={'bilibili.com':'哔哩哔哩','youtube.com':'YouTube','youtu.be':'YouTube','sspai.com':'少数派','ruanyifeng.com':'阮一峰的网络日志','zhihu.com':'知乎','github.com':'GitHub','xiaohongshu.com':'小红书','douyin.com':'抖音'}
  return platforms[Object.keys(platforms).find(k=>host===k||host.endsWith('.'+k))]||host
 }
-const typeOf=x=> /^(YouTube|抖音)$/.test(sourceOf(x))||new URL(x.url).pathname.includes('/video/')?'视频':'图文'
+const typeOf=x=>x.kind==='video'|| /^(YouTube|抖音)$/.test(sourceOf(x))||new URL(x.url).pathname.includes('/video/')?'视频':'图文'
 function mark(name){
  if(name==='哔哩哔哩')return '<svg width="19" height="19" viewBox="0 0 20 20" stroke="#ef6490" fill="none" stroke-width="1.9" stroke-linecap="round"><rect x="1.8" y="5" width="16.4" height="12.5" rx="3"/><path d="M6 2l3 3m5-3l-3 3m-4 5v2m6-2v2"/></svg>'
  if(name==='YouTube')return '<svg width="20" height="16" viewBox="0 0 20 16"><rect x="0" y="1" width="20" height="14" rx="4" fill="#ef3833"/><path fill="white" d="M8 5v6l5-3z"/></svg>'
@@ -40,9 +43,10 @@ function card(x){
  return `<article class="card" data-url="${esc(x.url)}">
   <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">
     <div class="photo"><img alt="" src="${photoSrc(x.photo)}">${video?`<span aria-label="视频">${icon('play',13)}</span>`:''}</div>
-    <div class="copy"><h2>${esc(x.title)}</h2><p>${esc(x.reason)}</p></div>
+    <div class="copy">${x.match?'<span class="match">'+esc(x.match)+'</span>':''}<h2>${esc(x.title)}</h2><p>${esc(x.reason)}</p></div>
   </a>
   <div class="foot">
+   <button class="see-more" data-do="similar" aria-label="找相似作品">找相似</button>
    <button data-do="why" class="meta" title="查看推荐理由" aria-label="${esc(name)} · 查看推荐理由">${mark(name)}<span>${esc(name)}</span></button>
    <button class="ic ${liked?'marked':''}" data-do="worth" aria-label="值得看" title="值得看" aria-pressed="${liked}">${icon('heart',18)}</button>
    <button class="ic ${saved?'marked':''}" data-do="save" aria-label="${saved?'取消收藏':'收藏'}" aria-pressed="${saved}">${icon('bookmark',19)}</button>
@@ -75,7 +79,7 @@ function getFeed(){
   if(!seen&&learned.styles.has(styleKey(x)))value++
   if(state.less.includes(styleKey(x))||state.less.includes(x.style))value-=5
   if(state.avoid.some(word=>x.title.includes(word)))value-=4
-  return value+(fresh.has(x.url)?12:0)
+  return value+(fresh.has(x.url)?2:0)
  }
  return (page()==='saved'?state.saved.map(u=>all().find(x=>x.url===u)).filter(Boolean)
    :all().filter(x=>!state.blocked.includes(x.url)).sort((a,b)=>score(b)-score(a)))
@@ -97,7 +101,10 @@ function render(){
  root.innerHTML=hero+`
  <div class="bar">
   <div class="formats">${chips.join('')}</div>
-  <button class="sources" data-do="filter" aria-label="筛选来源"><span>${esc(source==='全部'?'全部来源':source)}</span>${icon('chevron-right',15)}</button>
+  <div class="filters">
+   ${!isSaved&&connection?button('refresh',serverOffset?'下一批':'刷新','refresh-cw','feed-refresh'):''}
+   <button class="sources" data-do="filter" aria-label="筛选来源"><span>${esc(source==='全部'?'全部来源':source)}</span>${icon('chevron-right',15)}</button>
+  </div>
  </div>
  ${body.length?`<div class="grid">${body.map(card).join('')}</div>
  <div class="end">${remaining?button('expand','再看 '+Math.min(12,remaining)+' 条',null,'soft'):isSaved?'已收藏 '+feed.length+' 条':(state.ai.length?'探索结果与岛上选集 · 主题配图':'岛上选集 · 主题配图')}</div>`:
@@ -162,6 +169,20 @@ function prefs(){
   else notify('偏好已保存')
  }
 }
+function paintSaved(btn,url){
+ const saved=state.saved.includes(url)
+ btn.classList.toggle('marked',saved)
+ btn.setAttribute('aria-pressed',saved)
+ btn.setAttribute('aria-label',saved?'取消收藏':'收藏')
+}
+function toggleSaved(item){
+ const url=item.url
+ const was=state.saved.includes(url)
+ if(!was&&!all().some(x=>x.url===url))state.ai.unshift(item)
+ state.saved=was?state.saved.filter(x=>x!==url):[url,...state.saved]
+ save()
+ notify(was?'已取消收藏':'已加入收藏')
+}
 let selected
 function feedback(){
  const rows=state.positive.map(url=>[all().find(x=>x.url===url)?.title||url,'positive',url]).concat(state.less.map(t=>[t,'less',t])).concat(state.blocked.map(url=>[all().find(x=>x.url===url)?.title||url,'blocked',url]))
@@ -202,11 +223,11 @@ function filter(){
   ${n==='全部'?'':mark(n)}<span>${esc(n==='全部'?'全部来源':n)}</span>${n===source?icon('check',17):''}</button>`).join(''))
 }
 function search(){
- dialog('搜索岛上内容',`<input id="keyword" aria-label="搜索内容" placeholder="搜索标题、来源、话题…" autofocus><div id="results"></div>`)
+ dialog(page()==='saved'?'搜索我的收藏':'搜索岛上内容',`<input id="keyword" aria-label="搜索内容" placeholder="搜索标题、来源、话题…" autofocus><div id="results"></div>`)
  const input=$('#keyword')
  input.oninput=()=>{
   keyword=input.value.trim()
-  const results=all().filter(x=>!state.blocked.includes(x.url)&&[x.title,x.topic,x.reason,sourceOf(x)].join(' ').toLowerCase().includes(keyword.toLowerCase()))
+  const results=all().filter(x=>(page()==='saved'?state.saved.includes(x.url):!state.blocked.includes(x.url))&&[x.title,x.topic,x.reason,sourceOf(x)].join(' ').toLowerCase().includes(keyword.toLowerCase()))
   $('#results').innerHTML=`<p class="note">${results.length?'找到 '+results.length+' 条':'没有匹配的内容'} · <button data-do="websearch">去 AI 探索</button></p>`+results.map(x=>`<a class="result" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer"><img src="${photoSrc(x.photo)}" alt=""><div>${esc(x.title)}<small>${esc(sourceOf(x))} · ${esc(x.topic)}</small></div>${icon('arrow-up-right',16)}</a>`).join('')
  }
  input.oninput()
@@ -220,6 +241,12 @@ function navigate(){
  window.scrollTo(0,0)
 }
 window.addEventListener('hashchange',navigate)
+document.addEventListener('keydown',e=>{
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!modal.open){
+  e.preventDefault()
+  search()
+ }
+})
 $('[data-do=search]').innerHTML=icon('search',21)
 $('[data-do=settings]').innerHTML=icon('settings',21)
 $('[data-do=explore]').innerHTML=icon('sparkles',17)+'AI 探索'
@@ -231,7 +258,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button')
  if(!b)return
  const article=b.closest('article')
- if(article) selected=all().find(x=>x.url===article.dataset.url)
+ if(article)selected=(article.classList.contains('hit')?matches:all()).find(x=>x.url===article.dataset.url)
  if(b.dataset.kind||b.dataset.source){
   if(b.dataset.source){source=b.dataset.source;modal.close()}
   if(b.dataset.kind)kind=b.dataset.kind
@@ -243,6 +270,9 @@ document.addEventListener('click',e=>{
  switch(b.dataset.do){
   case 'close':modal.close();break
   case 'search':search();break
+  case 'refresh':refreshFeed();break
+  case 'source-status':sourcesInfo();break
+  case 'similar':similar(selected);break
   case 'filter':filter();break
   case 'settings':settings();break
   case 'explore':explore();break
@@ -260,23 +290,25 @@ document.addEventListener('click',e=>{
    notify(was?'已撤销反馈':'值得看 · 下次优先类似内容')
    break
   }
+  case 'save-hit':{
+   toggleSaved(selected)
+   paintSaved(b,selected.url)
+   const target=[...root.querySelectorAll('.card')].find(c=>c.dataset.url===selected.url)
+   if(target)paintSaved(target.querySelector('[data-do=save]'),selected.url)
+   return
+  }
   case 'bookmark':
   case 'save':{
    const target=article?.querySelector('[data-do=save]')||[...root.querySelectorAll('.card')].find(c=>c.dataset.url===selected.url)?.querySelector('[data-do=save]')
    if(modal.open)modal.close()
-   let u=selected.url,was=state.saved.includes(u)
-   state.saved=was?state.saved.filter(x=>x!==u):[u,...state.saved]
-   save()
+   toggleSaved(selected)
    if(page()==='saved')render()
-   else if(target){
-    target.classList.toggle('marked',!was)
-    target.setAttribute('aria-pressed',!was)
-    target.setAttribute('aria-label',was?'收藏':'取消收藏')
-   }
-   notify(was?'已取消收藏':'已加入收藏');break
+   else if(target)paintSaved(target,selected.url)
+   break
   }
   case 'more':
    dialog('作品选项',`<p class="quote">${esc(selected.title)}</p>
+   ${entry('找相似','从这件作品出发，发现相关内容','similar','compass')}
    ${entry(state.saved.includes(selected.url)?'取消收藏':'收藏作品','保存在本机的收藏页','bookmark','bookmark')}
    ${entry('推荐理由','查看内容介绍与推荐依据','why','sparkles')}
    ${entry('保留话题，换种讲法','少看「'+esc(selected.style)+'」，保留「'+esc(selected.topic)+'」','style','sliders-horizontal')}
@@ -287,11 +319,11 @@ document.addEventListener('click',e=>{
   case 'hide':hide(false);break
   case 'prefs':modal.close();location.hash='prefs';break
   case 'why':{
-   const {style,topic:t,query,reason}=selected
+   const {style,topic:t,origin,query,reason,match}=selected
    const similar=all().some(p=>p.url!==selected.url&&p.topic===t&&state.positive.includes(p.url)&&!state.blocked.includes(p.url))
-   const why=state.interests.includes(t)?'你选择了「'+t+'」作为感兴趣的话题。':similar?'你标记过类似的作品值得看。':'这条内容来自'+(query?(selected.origin||'联网搜索')+'。':'岛上体验选集。')
+   const why=state.interests.includes(t)?'你选择了「'+t+'」作为感兴趣的话题。':similar?'你标记过类似的作品值得看。':'这条内容来自'+(origin||query?(origin||'联网搜索')+'。':'岛上体验选集。')
    dialog('推荐理由',`<p class="quote">${esc(why)}${esc(reason)}</p>
-    <p class="note">${esc(style)} · ${query?'内容以原站为准':'编辑选集，依据本地偏好排序'}。配图仅示意。</p>${entry('调整这条推荐','隐藏此条，或保留话题换种讲法','more','sliders-horizontal')}`)
+    <p class="note">${esc(style)} · ${match?esc(match)+' · ':''}${query||origin?'内容以原站为准':'编辑选集，依据本地偏好排序'}。配图仅示意。</p>${entry('调整这条推荐','隐藏此条，或保留话题换种讲法','more','sliders-horizontal')}`)
    break
   }
  }

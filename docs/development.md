@@ -1,4 +1,4 @@
-# Island v0.3.0 · 构建与自托管
+# Island v0.4.0 · 构建与自托管
 
 四个目录：`frontend/` 是静态网页，`backend/` 是可选的 FastAPI 服务，`android/` 和 `desktop/` 分别提供原生外链与悬浮返回。以下命令从仓库根目录运行。
 
@@ -12,7 +12,7 @@ python3 -m http.server 4173 --directory frontend --bind 127.0.0.1
 
 打开 http://127.0.0.1:4173 。文件预览器可能不执行 JavaScript；直接打开文件也不能默认跨域连接自建服务。
 
-## Android 8.0+
+## Android 8.0+ · 旧版 WebView 外壳（非 Kotlin V23）
 
 Linux 或 macOS，准备 JDK 17+、zip、Android SDK Platform 35 和 Build Tools 35.0.0。设置 ANDROID_HOME，或分别指定 ANDROID_JAR 和 BUILD_TOOLS。
 
@@ -57,15 +57,29 @@ pip install -r requirements.txt
 uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-首次启动即拉取 ISLAND_FEEDS（管理员指定的可信订阅链接，以逗号分隔）。每个来源保留最近一次成功读取的最多 80 条。默认每小时更新，最低间隔 900 秒。单进程运行，避免重复采集。订阅库不收录用户反馈。
+首次启动即拉取 ISLAND_FEEDS（管理员指定的可信订阅链接，以逗号分隔）。每批每来源读取至多 80 条，按规范化 ID 更新，每来源最多保留 ISLAND_PER_SOURCE 条（默认 500），空响应或失败保留上一次内容。移除配置后重启会清理该源候选，升级前请备份旧库。默认每小时更新，最低间隔 900 秒。单进程运行，避免重复采集。订阅库不收录用户反馈。
 
 手机和远程设备连接时，自行设置 HTTPS 域名与反向代理。独立部署的 Web 域名需列入 ISLAND_ORIGINS。在客户端「偏好 → 连接与设置 → 连接服务」输入地址和令牌。查询使用 `Authorization: Bearer <token>`。首次采集需要一点时间。
 
 - `GET /health`：无需鉴权，仅服务版本。
 - `GET /v1/capabilities`、`GET /v1/usage`：内容数量、功能和额度。
-- `POST /v1/search` 和 `POST /v1/discover`：相同检索入口。示例请求 `{"q":"摄影","topics":["摄影"],"web":false}`。订阅查询按关键词匹配，空查询按话题找，未命中则返回最新内容。
+- `GET /v1/sources` 查看来源更新；`POST /v1/discover` 获取推荐，`POST /v1/search` 接收非空 `q`，`POST /v1/similar` 按 `id` 或标题 `q` 找相似。运行服务后可在 `/docs` 查看接口模型。
+- 可选 `ISLAND_EMBEDDINGS_URL` 指向自管的兼容 embeddings 完整地址，模型由 `ISLAND_EMBEDDINGS_MODEL` 指定。仅发送公共订阅标题与摘要，不发送用户输入；向量在进程内，重启重建。服务商可能计费，留空则不调用。
 
 仅服务端配置 DASHSCOPE_API_KEY 且请求中 web=true 时才调用付费联网搜索；ISLAND_DAILY_LIMIT 限制每个令牌位置每天 UTC 的联网请求次数（包含失败尝试）。保持令牌顺序稳定，调整顺序会改变额度归属。公开运行还应在反向代理上配置限流，在模型服务商处设置预算，并核对订阅授权；不要把令牌放在 URL 中。
+
+### 检索示例
+
+下面的请求仅查询订阅库，不会触发模型联网搜索。将 `ISLAND_TOKEN` 设置为一个有效的服务访问令牌。
+
+```sh
+curl -sS http://127.0.0.1:8000/v1/discover \
+  -H "Authorization: Bearer $ISLAND_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"topics":["街头摄影"],"limit":12,"offset":0,"web":false}'
+```
+
+响应中的 `items` 是候选作品，`id` 用于识别作品，`url` 是打开原作的链接。将 `next_offset` 用作下一次请求的 `offset`，值为 `null` 时停止。联网查询不翻页。离线测试见 [test_discovery.py](../backend/test_discovery.py)。
 
 ## 数据边界
 

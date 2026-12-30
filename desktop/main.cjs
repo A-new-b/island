@@ -8,7 +8,7 @@ protocol.registerSchemesAsPrivileged([{scheme:'island', privileges:{
 }}])
 const local = path.join(__dirname, 'web')
 const web = fs.existsSync(local) ? local : path.resolve(__dirname, '../frontend')
-let main, bubble, enabled = true
+let main, bubble, outbound, enabled = true
 
 function showMain(){
   if(main.isMinimized())main.restore()
@@ -21,7 +21,7 @@ function floatButton(){
   if(!bubble){
     const { x, y, width, height } = screen.getDisplayMatching(main.getBounds()).workArea
     bubble = new BrowserWindow({
-      width:154,height:68,x:x+width-160,y:y+Math.round(height*.4),frame:false,
+      width:176,height:68,x:x+width-188,y:y+Math.round(height*.4),frame:false,
       focusable:false,transparent:true,resizable:false,alwaysOnTop:true,
       skipTaskbar:true,show:false,hasShadow:false,
       webPreferences:{preload:path.join(__dirname,'bubble.cjs'),sandbox:true}
@@ -31,6 +31,7 @@ function floatButton(){
     bubble.on('closed',()=>{bubble=null})
     bubble.loadFile(path.join(__dirname,'bubble.html'))
   }
+  bubble.webContents.send('saved',false)
   bubble.showInactive()
 }
 
@@ -39,7 +40,10 @@ async function read(url){
   if(!['http:','https:'].includes(link.protocol)||link.username||link.password)return
   try {
     await shell.openExternal(link.href)
-    if(enabled&&!main.isDestroyed())floatButton()
+    if(enabled&&!main.isDestroyed()){
+      outbound=link.href
+      floatButton()
+    }
   } catch { if(!main.isDestroyed())showMain() }
 }
 
@@ -76,6 +80,12 @@ app.whenReady().then(()=>{
     fs.writeFileSync(config,JSON.stringify(enabled))
     if(!enabled)bubble?.hide()
     main.webContents.send('overlay',enabled)
+  })
+  ipcMain.on('save-outbound',e=>{
+    if(e.sender===bubble?.webContents && outbound)main.webContents.send('save-outbound',outbound)
+  })
+  ipcMain.on('saved',(e,value)=>{
+    if(e.sender===main.webContents)bubble?.webContents.send('saved',!!value)
   })
   ipcMain.on('return',(e,focus)=>{
     if(e.sender!==bubble?.webContents)return

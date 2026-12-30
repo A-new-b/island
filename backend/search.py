@@ -2,11 +2,13 @@ import json
 import re
 from urllib.parse import urlsplit
 
+from catalog import make_item
+
 import httpx
 from fastapi import HTTPException
 
 ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
-WEB_SITES = ("bilibili.com", "youtube.com", "sspai.com", "zhihu.com", "ruanyifeng.com")
+WEB_SITES = ("bilibili.com", "youtube.com", "sspai.com", "zhihu.com", "ruanyifeng.com", "github.com")
 
 
 def extract(output):
@@ -26,10 +28,11 @@ def extract(output):
         if parsed.scheme not in ("http", "https") or not any(
                 host == site or host.endswith("." + site) for site in WEB_SITES):
             continue
-        results.append(dict(url=url, title=hit["title"][:200], origin="web",
-                            topic=str(rec.get("topic") or "探索")[:22],
-                            style=str(rec.get("style") or "作品")[:16],
-                            reason=str(rec.get("reason") or "点击阅读原文")[:220]))
+        item = make_item(url, hit["title"], str(rec.get("reason") or ""),
+                         origin="web", topic=str(rec.get("topic") or "")[:22],
+                         style=str(rec.get("style") or "作品")[:16])
+        if item:
+            results.append(item)
     return results[:12]
 
 
