@@ -79,7 +79,10 @@ object Outbound {
     } catch (_: RuntimeException) { false }
 
     /** Success means the OS accepted the action, not that another app loaded the work. */
-    fun open(activity: Activity, url: String, mode: String, overlay: Boolean, gull: Boolean): Boolean {
+    internal fun open(
+        activity: Activity, url: String, mode: String, overlay: Boolean, gull: Boolean,
+        favorite: OverlayFavorite? = null
+    ): Boolean {
         val uri = webUri(url) ?: return false
         val view = viewIntent(uri)
         return try {
@@ -122,7 +125,7 @@ object Outbound {
 
             // Start while the Activity is visible. Opening the work must also work without an overlay.
             if (overlay) {
-                try { IslandOverlayService.begin(activity, gull) }
+                try { IslandOverlayService.begin(activity, gull, favorite) }
                 catch (_: RuntimeException) {
                     Toast.makeText(activity, "无法开启悬浮窗，可通过最近任务回岛", Toast.LENGTH_LONG).show()
                 }

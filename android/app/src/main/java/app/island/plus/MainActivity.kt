@@ -114,6 +114,9 @@ class MainActivity : ComponentActivity() {
                         !vm.ready -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         else -> {
                             LaunchedEffect(Unit) { vm.onFirstDisplay(restoring) }
+                            LaunchedEffect(vm.access, vm.busy, vm.captions.visible, vm.tutorial) {
+                                vm.knowledge.schedule()
+                            }
                             BoxWithConstraints(Modifier.fillMaxSize()) {
                                 val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                                 val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
@@ -154,7 +157,9 @@ class MainActivity : ComponentActivity() {
         allowed = Settings.canDrawOverlays(this)
         notifications = getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
         vm.refreshUsage()
+        vm.onFront()
     }
+    override fun onPause() { vm.onBackground(); super.onPause() }
     override fun onStop() { unregisterReceiver(clockChanges); Outbound.releasePreview(this); super.onStop() }
 
     @Composable
@@ -174,8 +179,9 @@ class MainActivity : ComponentActivity() {
                     if (visiting && !vm.prepareOpen(w, anchor)) return@launch
                     if (vm.state.slot != s.slot || vm.state.tab != s.tab) return@launch
                     val foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                    val accepted = foreground && Outbound.open(this@MainActivity, w.url, mode, s.overlay && allowed, s.gull)
-                    if (visiting) vm.change(vm.state.afterLaunch(w, accepted, chooser = mode == "chooser"))
+                    val accepted = foreground && Outbound.open(this@MainActivity, w.url, mode, s.overlay && allowed, s.gull,
+                        if (mode != "chooser") vm.overlayFavorite(w) else null)
+                    if (visiting) vm.visit(w, accepted, chooser = mode == "chooser")
                     if (foreground && !accepted) {
                         alternative = w to anchor
                         if (mode != "auto") vm.notifyUser("未找到可打开此作品的应用，请换种方式")
@@ -224,6 +230,8 @@ class MainActivity : ComponentActivity() {
                                 if (enabled && !allowed) Outbound.requestPermission(this@MainActivity)
                             }, { vm.access = true }, ::talk, notifications, this@MainActivity::enableReturnNotification,
                             { vm.importInterests() }, vm::replayTutorial)
+                    } else if (s.tab == 1) key(s.slot) {
+                        LibraryScreen(vm, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
                     } else key(s.slot, s.tab, vm.scrollToken) {
                         Discover(vm, ::talk, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
                     }
@@ -247,7 +255,7 @@ class MainActivity : ComponentActivity() {
                     listOf("发现","收藏","偏好").forEachIndexed { i, label ->
                         val active = s.tab == i
                         val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        val jump = active && i < 2 && items.isNotEmpty() && (lower || back != null)
+                        val jump = active && (i == 0 || i == 1 && vm.libraryTab == 0) && items.isNotEmpty() && (lower || back != null)
                         val action = if (!jump) null else if (lower) "回到顶部" else "回到刚才的位置"
                         val icon = if (!jump) symbols[i] else if (lower) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward
                         Column(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = action) {
@@ -273,7 +281,17 @@ class MainActivity : ComponentActivity() {
                     { vm.cancel();vm.update(p.copy(messages = emptyList())) }, vm::cancel,
                     startSearch = vm.startSearch, profile = p, initialDraft = vm.initialDraft,
                     onSendUnfiltered = { vm.ask(it, search = true, ignoreOnce = true) },
-                    conflict = vm.conflict?.label, onRelax = vm::relax)
+                    conflict = vm.conflict?.label, onRelax = vm::relax, aiReady = vm.hasKey, service = s.provider.label,
+                    onKnowledge = { query ->
+                        if (vm.privateInput(query)) vm.notifyUser("请先删去可能的密钥")
+                        else {
+                            vm.cancel()
+                            vm.chat = false
+                            vm.tab(1)
+                            vm.libraryTab = 2
+                            vm.knowledge.draft(query.take(400))
+                        }
+                    })
             }
         }
         vm.imports.ui?.let { form ->
@@ -284,6 +302,7 @@ class MainActivity : ComponentActivity() {
             RelatedScreen(vm, ui, { w, a -> open(w, a, "auto") }, { w, a -> alternative = w to a })
         }
         if (vm.captions.visible) CaptionStudio(this, vm)
+        vm.folderWork?.let { work -> FolderPicker(vm, work) { vm.pickFolder(null) } }
         if (vm.access) AccessDialog(vm)
         alternative?.let { (work, anchor) ->
             AlertDialog(onDismissRequest = { alternative = null }, containerColor = MaterialTheme.colorScheme.surface,
@@ -326,55 +345,4 @@ class MainActivity : ComponentActivity() {
                 }, confirmButton = { TextButton(onClick = { alternative = null }) { Text("关闭") } })
         }
     }
-}
-
-@Composable
-private fun AccessDialog(vm: IslandViewModel) {
-    val s = vm.state
-    var secret by remember { mutableStateOf("") }
-    var keep by remember { mutableStateOf(vm.remembered) }
-    var automatic by remember { mutableStateOf(s.automatic && vm.hasKey) }
-    var limit by remember { mutableStateOf(s.limit.toString()) }
-    var clear by remember { mutableStateOf(false) }
-    val n = limit.toIntOrNull()
-    val valid = n != null && n in 1..999
-    val busy = vm.configuring
-    AlertDialog(onDismissRequest = { if (!busy) vm.access = false }, containerColor = MaterialTheme.colorScheme.surface,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text("AI 设置", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("阿里云百炼 · 北京地域 · Qwen Flash", fontWeight = FontWeight.SemiBold)
-                Text("找作品会发送本次要求、偏好摘要和相关对话。闲聊会带最近对话，用「新话题」开头可跳过。用「按我的偏好」开头才附带本档近期记忆。模型和搜索均可能计费，演示不调用模型。", fontSize = 13.sp, lineHeight = 19.sp)
-                OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), enabled = !busy,
-                    label = { Text(if (vm.hasKey) "已设置密钥，留空沿用" else "百炼密钥（北京地域）") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(keep, { keep = it }, enabled = !busy)
-                    Text("在本机加密保存密钥")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(automatic, { automatic = it }, enabled = !busy)
-                    Text("每天首开和上滑时自动推荐", Modifier.padding(start = 10.dp))
-                }
-                if (automatic) Text("两档每天合计最多自动首开 1 次。向后刷到尾部时先接缓存，必要时最多预取一批。自动请求也计次。",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(limit, { if (it.length <= 3 && it.all(Char::isDigit)) limit = it },
-                    Modifier.fillMaxWidth(), label = { Text("每日 AI 请求上限") }, isError = !valid, enabled = !busy,
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                Text("今天已用 ${vm.used} 次。两份档案共用，次数上限不等于金额上限。", style = MaterialTheme.typography.bodySmall)
-                if (vm.hasKey || vm.remembered || s.real) TextButton(onClick = { clear = true }, enabled = !busy) { Text("清除密钥") }
-            }
-        }, confirmButton = {
-            TextButton(enabled = valid && !busy && (vm.hasKey || secret.isNotBlank()),
-                onClick = { vm.setAccess(secret, keep, n!!, automatic, live = true, clear = false) }) { Text("启用百炼") }
-        }, dismissButton = {
-            TextButton(enabled = valid && !busy,
-                onClick = { vm.setAccess("", keep, n!!, false, live = false, clear = false) }) { Text("本地演示") }
-        })
-    if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("清除本机密钥？") },
-        text = { Text("会切回演示模式。你的收藏和原有档案会保留。") },
-        confirmButton = { TextButton(onClick = { clear = false; vm.setAccess("", false, s.limit, false, false, true) }) { Text("清除") } },
-        dismissButton = { TextButton(onClick = { clear = false }) { Text("取消") } })
 }

@@ -85,6 +85,17 @@ object Sources {
 
     fun identity(url: String): String? = safeUrl(url)?.let(::identity)
 
+    /** A structured search hit for a file or issue also identifies its GitHub repository. */
+    internal fun projectOf(url: String): String? {
+        val u = safeUrl(url)?.takeIf { it.host in githubHosts } ?: return null
+        val p = u.pathSegments.dropLastWhile { it.isEmpty() }
+        if (p.size < 3 || p[2] !in projectSections || github(p.take(2)) == null) return null
+        return "https://github.com/${p[0]}/${p[1]}"
+    }
+
+    private val projectSections = setOf("blob", "tree", "wiki", "issues", "pull", "discussions", "releases",
+        "commit", "commits", "actions", "tags", "branches", "raw")
+
     private fun identity(u: HttpUrl): String? {
         val p = u.pathSegments.dropLastWhile { it.isEmpty() }
         return when (val host = u.host) {

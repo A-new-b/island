@@ -65,10 +65,10 @@ private fun rememberLiveStart(activity: MainActivity, vm: IslandViewModel): () -
                     else {
                         c.away = true
                         val opened = runCatching { activity.startActivity(intent) }.isSuccess
-                        c.work?.first?.let { vm.change(vm.state.afterLaunch(it, opened, chooser = false)) }
+                        c.work?.first?.let { vm.visit(it, opened, chooser = false) }
                         if (!opened) c.stop()
                     }
-                }, onEnd = c::finishLive)
+                }, onEnd = c::finishLive, favorite = c.work?.first?.let(vm::overlayFavorite))
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -174,7 +174,7 @@ internal fun CaptionStudio(activity: MainActivity, vm: IslandViewModel) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(if (hasContent) "字幕助手" else "听懂外语视频", fontWeight = FontWeight.Bold, style = styles.titleMedium)
-                                    Text(if (vm.captionKey() != null) "今日 AI 已用 ${vm.used} / ${vm.state.limit}" else "本机操作免费，联网前会询问",
+                                    Text(if (vm.session() != null) "${vm.state.provider.label} · ${vm.used} / ${vm.state.limit}" else "本机操作免费，联网前会询问",
                                         style = styles.bodySmall, color = colors.onSurfaceVariant)
                                 }
                                 Box {
@@ -256,8 +256,10 @@ internal fun CaptionStudio(activity: MainActivity, vm: IslandViewModel) {
         }
     }
     c.request?.let { r ->
-        AlertDialog(onDismissRequest = { c.request = null }, title = { Text("用百炼处理这一次？") },
-            text = { Text(r.note + "\n\n占用最多 ${r.calls} 次 AI 额度，百炼可能另行计费。次数不等于费用上限。请只处理有权使用的内容。", Modifier.verticalScroll(rememberScrollState())) },
+        val service = if (r.action == CaptionAction.SPEECH || r.action == CaptionAction.LIVE)
+            "百炼语音" else vm.state.provider.label
+        AlertDialog(onDismissRequest = { c.request = null }, title = { Text("用${service}处理这一次？") },
+            text = { Text(r.note + "\n\n占用最多 ${r.calls} 次 AI 额度，服务商可能另行计费。次数不等于费用上限。请只处理有权使用的内容。", Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = {
                 c.request = null
                 if (r.action == CaptionAction.LIVE) startLive() else c.execute(r, vm)

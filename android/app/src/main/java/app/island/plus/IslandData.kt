@@ -13,6 +13,7 @@ data class Work(
     val id: String get() = address.id
     val source: String get() = address.source
     val kind: String get() = address.kind
+    internal val eligibleForAi by lazy { KnowledgeEngine.eligible(this) }
     fun bookmark() = copy(reason = "", topic = "", style = "", photo = "lake")
 }
 
@@ -119,7 +120,10 @@ data class IslandState(
     val quiet: Boolean = false, val automatic: Boolean = false, val limit: Int = 30,
     val profiles: Map<String, Profile> = emptyMap(),
     val bookmarks: List<Work> = emptyList(), val tab: Int = 0,
-    val real: Boolean = false, val tutorialSeen: Boolean = false
+    val real: Boolean = false, val tutorialSeen: Boolean = false,
+    val library: LibraryState = LibraryState(),
+    val provider: AiProvider = AiProvider.BAILIAN,
+    val models: Map<String, String> = emptyMap()
 ) {
     val slot: String get() = (if (real) "live" else "sample") + (if (auto) "-learn" else "-manual")
     val profile: Profile get() = profiles[slot] ?: Profile()
@@ -165,7 +169,8 @@ data class IslandState(
         // The anchor is keyed by work. Keep it across insertions and unrelated removals.
         // If the opened work was removed, indexIn falls back to the nearest valid neighbour.
         val saved = if (exists && p.saved.opened == work.id) p.saved.copy(opened = "") else p.saved
-        return copy(bookmarks = items).update(p.copy(saved = if (items.isEmpty()) Anchor() else saved))
+        val next = if (exists) library.file(work.id, emptySet()) else library
+        return copy(bookmarks = items, library = next).update(p.copy(saved = if (items.isEmpty()) Anchor() else saved))
     }
 }
 

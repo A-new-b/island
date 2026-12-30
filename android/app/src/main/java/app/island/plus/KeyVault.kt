@@ -12,14 +12,16 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Only save() creates a Keystore entry. An unreadable credential never enables network use. */
-class KeyVault(context: Context) {
-    private val file = File(context.noBackupFilesDir, "bailian-v1.bin")
-    private val pending = File(context.noBackupFilesDir, "bailian-v1.tmp")
+class KeyVault(context: Context, provider: AiProvider = AiProvider.BAILIAN) {
+    private val name = provider.name.lowercase()
+    private val alias = "app.island.plus.$name.v1"
+    private val file = File(context.noBackupFilesDir, "$name-v1.bin")
+    private val pending = File(context.noBackupFilesDir, "$name-v1.tmp")
 
     fun load(): String? = synchronized(lock) {
         try {
             if (!file.isFile || file.length() <= IV_BYTES + TAG_BITS / 8) return@synchronized null
-            val key = store().getKey(ALIAS, null) as? SecretKey ?: return@synchronized null
+            val key = store().getKey(alias, null) as? SecretKey ?: return@synchronized null
             val bytes = file.readBytes()
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, bytes, 0, IV_BYTES))
@@ -36,9 +38,9 @@ class KeyVault(context: Context) {
     }
 
     fun save(key: String) = synchronized(lock) {
-        require(key.isNotBlank()) { "请输入有效的百炼密钥" }
+        require(key.isNotBlank()) { "请输入有效的密钥" }
         try {
-            val secret = store().getKey(ALIAS, null) as? SecretKey ?: generateKey()
+            val secret = store().getKey(alias, null) as? SecretKey ?: generateKey()
             val cipher = Cipher.getInstance(TRANSFORMATION)
             // Android Keystore supplies a fresh random IV for every encryption.
             cipher.init(Cipher.ENCRYPT_MODE, secret)
@@ -67,7 +69,7 @@ class KeyVault(context: Context) {
         try {
             try {
                 val store = store()
-                if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
+                if (store.containsAlias(alias)) store.deleteEntry(alias)
             } finally {
                 val removed = !file.exists() || file.delete()
                 val discarded = !pending.exists() || pending.delete()
@@ -84,7 +86,7 @@ class KeyVault(context: Context) {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
         generator.init(
             KeyGenParameterSpec.Builder(
-                ALIAS,
+                alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setKeySize(256)
@@ -97,7 +99,6 @@ class KeyVault(context: Context) {
 
     private companion object {
         val lock = Any()
-        const val ALIAS = "app.island.plus.bailian.v1"
         const val PROVIDER = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12

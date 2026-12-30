@@ -184,8 +184,10 @@ internal class CaptionController(private val app: Application, private val scope
         if (busy) return
         playing = false
         val left = (vm.state.limit - vm.used).coerceAtLeast(0)
-        if (vm.captionKey() == null) {
-            message = "请在「AI 设置」启用北京百炼，再主动点一次。没有密钥也能练习和提取文字轨。"
+        val audio = action == CaptionAction.LIVE || action == CaptionAction.SPEECH
+        if (if (audio) vm.captionKey() == null else vm.session() == null) {
+            message = if (audio) "语音服务需北京百炼。先在 AI 设置启用百炼，再切回常用模型。"
+                else "请在「AI 设置」启用常用模型。没有密钥也能练习和提取文字轨。"
             return
         }
         if (left == 0) { message = "今天的 AI 次数已用完"; return }
@@ -213,11 +215,12 @@ internal class CaptionController(private val app: Application, private val scope
     }
 
     fun execute(r: CaptionRequest, vm: IslandViewModel) {
-        val key = vm.captionKey() ?: return
+        val session = vm.session()
+        val key = (if (r.action == CaptionAction.SPEECH) vm.captionKey() else session?.key) ?: return
         runTask("正在处理…", true) {
             when (r.action) {
                 CaptionAction.SUMMARY -> {
-                    summary = CaptionAI.summarize(key, vm.captionCharge(), cues)
+                    summary = CaptionAI.summarize(key, vm.captionCharge(), cues, session)
                     message = "已根据字幕生成总结，请对照原文。"
                 }
                 CaptionAction.TRANSLATE -> {
@@ -228,7 +231,7 @@ internal class CaptionController(private val app: Application, private val scope
                     CaptionAI.batches(remaining()).take(r.calls).forEachIndexed { i, rows ->
                         currentCoroutineContext().ensureActive()
                         message = "翻译第 ${i+1} / ${r.calls} 批…"
-                        val batch = CaptionAI.translate(key, vm.captionCharge(), rows, target)
+                        val batch = CaptionAI.translate(key, vm.captionCharge(), rows, target, session)
                         batch.forEach { result[indices[cursor++]] = it }
                         cues = CaptionFile.timeline(result.toList())
                         translatedTo = target

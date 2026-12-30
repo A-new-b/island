@@ -79,7 +79,7 @@ internal fun RelatedScreen(vm: IslandViewModel, ui: RelatedUi, open: (Work, Anch
                             WorkCard(w, marked, s.gull, { open(w, position()) }, { why = w },
                                 { vm.change(vm.state.toggleBookmark(w))
                                   vm.notifyUser(if (marked) "已取消收藏" else "已收藏") },
-                                { alternatives(w, position()) })
+                                { alternatives(w, position()) }, folders = { vm.pickFolder(w) })
                         }
                         item { TextButton(onClick = vm::closeRelated, modifier = Modifier.fillMaxWidth()) {
                             Text(if (ui.fromImports) "回到导入记录" else "回到原列表")

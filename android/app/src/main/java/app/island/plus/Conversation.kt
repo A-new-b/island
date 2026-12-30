@@ -56,7 +56,10 @@ fun Conversation(
     initialDraft: String = "",
     onSendUnfiltered: (String) -> Boolean = { false },
     conflict: String? = null,
-    onRelax: () -> Unit = {}
+    onRelax: () -> Unit = {},
+    aiReady: Boolean = false,
+    service: String = "百炼",
+    onKnowledge: (String) -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
@@ -73,7 +76,7 @@ fun Conversation(
     val unfiltered = search && scope.isNotEmpty() && ignoreOnce
     val limit = if (search) 600 else 1200
     val exhausted = !demo && remaining <= 0
-    val local = !search && CardExplanation.recognizes(draft)
+    val local = !search && CardExplanation.recognizes(draft) && (demo || !aiReady || exhausted)
     val requested = remember(search, draft, messages) {
         if (search && draft.length <= 600) RequestedSource.forTurn(messages, draft) else null
     }
@@ -106,6 +109,7 @@ fun Conversation(
         demo -> if (scope.isNotEmpty() && !unfiltered) "按筛选搜演示选集" else "搜整个演示选集"
         exhausted -> "今日次数已用完"
         search -> "用 1 次 · 检索另计费"
+        PartnerAI.refersToCard(draft) -> "带当前卡片 · 1 次"
         else -> "用 1 次 · 不联网检索"
     }
 
@@ -142,14 +146,16 @@ fun Conversation(
                                 Text(
                                     when {
                                         demo -> "本地演示 · 不消耗额度"
-                                        exhausted -> "百炼 · 今日次数已用完"
-                                        else -> "百炼计费 · 今日剩 $remaining 次"
+                                        exhausted -> "$service · 今日次数已用完"
+                                        else -> "$service · 今日剩 $remaining 次"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant
                                 )
                             }
                         }
+                        TextButton(onClick = { onKnowledge(draft.trim()) }, enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 4.dp)) { Text("问收藏") }
                         IconButton(onClick = { clearing = true }, enabled = messages.isNotEmpty() && !busy) {
                             Icon(Icons.Rounded.DeleteOutline, "清空当前档案对话")
                         }

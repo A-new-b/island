@@ -259,8 +259,8 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                 items(list, key = { it.id }) { w ->
                     val isSaved = s.bookmarks.any { it.id == w.id }
                     WorkCard(w, isSaved, s.gull, { open(w,position()) }, { why = w },
-                        { vm.change(vm.state.toggleBookmark(w));vm.notifyUser(if (isSaved) "已取消收藏" else "已收藏到两个档案共用的收藏夹") },
-                        { selected = w }, { vm.beginRelated(Related.seed(w), fromImports = false) })
+                        { vm.change(vm.state.toggleBookmark(w));vm.notifyUser(if (isSaved) "已取消收藏" else "已收藏，长按书签可选择文件夹") },
+                        { selected = w }, { vm.beginRelated(Related.seed(w), fromImports = false) }, { vm.pickFolder(w) })
                 }
                 item(key = "@end") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -421,8 +421,10 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun WorkCard(w: Work, marked: Boolean, gull: Boolean, open: () -> Unit, reason: () -> Unit,
-                                 save: () -> Unit, more: () -> Unit, similar: (() -> Unit)? = null) {
+                                 save: () -> Unit, more: () -> Unit, similar: (() -> Unit)? = null,
+                                 folders: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(if (gull) 16.dp else 20.dp)
     val sourceColor = when (w.source) {
@@ -453,15 +455,19 @@ fun Discover(vm: IslandViewModel, talk: () -> Unit, open: (Work, Anchor) -> Unit
                     Text("找相似", fontSize = 13.sp, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick=save) { Icon(if(marked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                    if(marked) "取消收藏" else "收藏这条", tint=if(marked) colors.primary else colors.onSurfaceVariant) }
+                Box(Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                    onClick = save, onLongClick = folders, onLongClickLabel = "选择收藏夹"
+                ), contentAlignment = Alignment.Center) {
+                    Icon(if (marked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                        if (marked) "取消收藏" else "收藏这条", tint = if (marked) colors.primary else colors.onSurfaceVariant)
+                }
                 IconButton(onClick=more) { Icon(Icons.Outlined.MoreHoriz,"更多操作", tint=colors.onSurfaceVariant) }
             }
         }
     }
 }
 
-@Composable private fun CompanionButton(gull: Boolean, busy: Boolean, scroll: LazyListState, onClick: () -> Unit) {
+@Composable internal fun CompanionButton(gull: Boolean, busy: Boolean, scroll: LazyListState, onClick: () -> Unit) {
     val bob = remember { Animatable(0f) }
     LaunchedEffect(busy, gull) {
         bob.animateTo(if (busy) -9f else -4f, tween(240))

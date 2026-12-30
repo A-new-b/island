@@ -58,7 +58,8 @@ internal class LiveCaptionService : Service() {
     private class Ticket(
         val id: Long, val resultCode: Int, val data: Intent, val uid: Int,
         val key: String, val target: String, val charge: RequestCharge,
-        val ready: () -> Unit, val end: (String, List<CaptionCue>) -> Unit
+        val ready: () -> Unit, val end: (String, List<CaptionCue>) -> Unit,
+        val favorite: OverlayFavorite?
     )
 
     companion object {
@@ -83,7 +84,7 @@ internal class LiveCaptionService : Service() {
         fun start(
             activity: Activity, resultCode: Int, data: Intent, uid: Int, key: String,
             target: String, charge: RequestCharge, onReady: () -> Unit,
-            onEnd: (String, List<CaptionCue>) -> Unit
+            onEnd: (String, List<CaptionCue>) -> Unit, favorite: OverlayFavorite? = null
         ) {
             if (Build.VERSION.SDK_INT < 29) return onEnd("实时字幕需要 Android 10 或以上版本", emptyList())
             if (pending != null || active?.get() != null) return onEnd("实时字幕已经开启", emptyList())
@@ -91,7 +92,7 @@ internal class LiveCaptionService : Service() {
                 return onEnd("未获得本次播放音频授权", emptyList())
             }
             val id = ++serial
-            pending = Ticket(id, resultCode, data, uid, key, target, charge, onReady, onEnd)
+            pending = Ticket(id, resultCode, data, uid, key, target, charge, onReady, onEnd, favorite)
             main.postDelayed(expiry, 10_000)
             try {
                 val request = Intent(activity, LiveCaptionService::class.java).putExtra("ticket", id)
@@ -109,6 +110,8 @@ internal class LiveCaptionService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var ready: (() -> Unit)? = null
+    private var favorite: OverlayFavorite? = null
     private var end: ((String, List<CaptionCue>) -> Unit)? = null
     private var projection: MediaProjection? = null
     private var began = 0L
@@ -169,7 +172,9 @@ internal class LiveCaptionService : Service() {
         grant.registerCallback(revoked, main)
         ContextCompat.registerReceiver(this, lock, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         began = SystemClock.elapsedRealtime()
-        bar.attach()
+        ready = ticket.ready
+        favorite = ticket.favorite
+        bar.attach(favorite)
         scope.launch {
             delay(LIMIT)
             finish("本次实时字幕已满 10 分钟")
@@ -183,11 +188,11 @@ internal class LiveCaptionService : Service() {
                 }
             }
         }
-        stream(grant, ticket.uid, ticket.key, ticket.target, ticket.charge, ticket.ready)
+        stream(grant, ticket.uid, ticket.key, ticket.target, ticket.charge)
     }
 
     @RequiresApi(29)
-    private fun stream(grant: MediaProjection, uid: Int, key: String, target: String, charge: RequestCharge, ready: () -> Unit) {
+    private fun stream(grant: MediaProjection, uid: Int, key: String, target: String, charge: RequestCharge) {
         scope.launch {
             val raw = Channel<ByteArray>(1, onUndeliveredElement = { it.fill(0) })
             val audio = Channel<ByteArray>(150, onUndeliveredElement = { it.fill(0) })
@@ -203,7 +208,11 @@ internal class LiveCaptionService : Service() {
                     }
                     PlaybackAudio.capture(this@LiveCaptionService, grant, uid, raw) {
                         check(permitted())
-                        ready()
+                        // Release the launch callback immediately. Failed launches call stop synchronously.
+                        val launchWork = checkNotNull(ready)
+                        ready = null
+                        launchWork()
+                        if (end != null) bar.opened()
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -235,12 +244,14 @@ internal class LiveCaptionService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (end != null) runCatching { bar.attach() }.onFailure { finish("悬浮字幕栏不可用") }
+        if (end != null) runCatching { bar.attach(favorite) }.onFailure { finish("悬浮字幕栏不可用") }
     }
 
     private fun finish(reason: String) {
         val callback = end ?: return
         end = null
+        ready = null
+        favorite = null
         active = null
         scope.cancel()
         runCatching { unregisterReceiver(lock) }
@@ -289,6 +300,8 @@ private class CaptionBar(
 ) {
     private var frame: LinearLayout? = null
     private var windows: WindowManager? = null
+    private var star: TextView? = null
+    private var workOpened = false
     private lateinit var original: TextView
     private lateinit var translation: TextView
     private var size = 18f
@@ -300,7 +313,14 @@ private class CaptionBar(
         translation.text = target.ifBlank { "翻译中…" }
     }
 
+    fun opened() {
+        workOpened = true
+        star?.visibility = View.VISIBLE
+    }
+
     fun detach() {
+        star?.setOnClickListener(null)
+        star = null
         frame?.let { runCatching { windows?.removeViewImmediate(it) } }
         frame = null
         windows = null
@@ -308,7 +328,7 @@ private class CaptionBar(
 
     @Suppress("DEPRECATION")
     @SuppressLint("ClickableViewAccessibility")
-    fun attach() {
+    fun attach(favorite: OverlayFavorite?) {
         val source = frame?.let { original.text } ?: "请在原应用播放视频"
         val target = frame?.let { translation.text } ?: "等待播放音频…"
         detach()
@@ -356,8 +376,22 @@ private class CaptionBar(
         }
         original = label(source, Color.WHITE)
         translation = label(target, 0xFF9DF2DA.toInt())
-        root.addView(original)
-        root.addView(translation)
+        // Place the star beside the captions so all five toolbar hit targets stay unchanged.
+        val textArea = if (favorite == null) root else {
+            val body = LinearLayout(context)
+            val captions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            body.addView(captions, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val button = favorite.star(context) { workOpened && frame === root }
+            button.visibility = if (workOpened) View.VISIBLE else View.INVISIBLE
+            star = button
+            body.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                gravity = Gravity.CENTER_VERTICAL
+            })
+            root.addView(body)
+            captions
+        }
+        textArea.addView(original)
+        textArea.addView(translation)
         fun position() {
             root.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))

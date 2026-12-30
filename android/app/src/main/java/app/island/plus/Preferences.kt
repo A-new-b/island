@@ -123,10 +123,10 @@ fun Preferences(
         PreferenceSection {
             val remaining = (s.limit - used).coerceAtLeast(0)
             val status = when {
-                !s.real && !hasKey -> "本地演示 · 设置百炼密钥"
-                !s.real -> "本地演示 · 已配置百炼"
-                !hasKey -> "请重新输入百炼密钥"
-                else -> "今日剩余 $remaining / ${s.limit} 次"
+                !s.real && !hasKey -> "本地演示 · 选择服务"
+                !s.real -> "本地演示 · 已配置${s.provider.label}"
+                !hasKey -> "${s.provider.label} · 请补填密钥"
+                else -> "${s.provider.label} · 今日剩余 $remaining / ${s.limit} 次"
             }
             PreferenceLink(Icons.Rounded.AutoAwesome, "AI 设置", status, onAccess)
         }

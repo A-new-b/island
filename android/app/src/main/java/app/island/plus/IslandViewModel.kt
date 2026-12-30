@@ -22,16 +22,47 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var used by mutableIntStateOf(0)
         private set
-    var remembered by mutableStateOf(false)
+    private val keys = mutableStateMapOf<AiProvider, String>()
+    private val savedKeys = mutableStateMapOf<AiProvider, Boolean>()
+    fun hasProvider(provider: AiProvider) = !keys[provider].isNullOrEmpty()
+    fun isRemembered(provider: AiProvider) = savedKeys[provider] == true
+    fun modelFor(provider: AiProvider) = state.modelFor(provider)
+    val remembered get() = isRemembered(state.provider)
+    val hasKey get() = hasProvider(state.provider)
+    private val key get() = keys[state.provider].orEmpty()
+    internal fun session(): AiSession? = if (state.real && hasKey && !configuring)
+        AiSession(state.provider, modelFor(state.provider), key) else null
+    internal fun privateInput(value: String) = PrivateText.suspect(value) ||
+        keys.values.any { it.isNotEmpty() && value.contains(it) }
+
+    var libraryTab by mutableIntStateOf(0)
+    var folderWork by mutableStateOf<Work?>(null)
         private set
-    var hasKey by mutableStateOf(false)
-        private set
+    fun pickFolder(work: Work?) { folderWork = work }
+    internal val knowledge = KnowledgeController(this, viewModelScope)
+    fun onFront() {
+        if (ready) change(state.pruneHistory())
+        knowledge.resumed()
+    }
+    fun onBackground() { knowledge.paused() }
+    internal fun visit(w: Work, accepted: Boolean, chooser: Boolean) {
+        val fromLibrary = related == null && state.tab == 1 && libraryTab != 0
+        val next = if (fromLibrary) state else state.afterLaunch(w, accepted, chooser)
+        change(if (accepted && !chooser) next.recordVisit(w) else next)
+    }
+    internal fun overlayFavorite(w: Work): OverlayFavorite {
+        val slot = state.slot
+        return OverlayFavorite(w.title, { state.bookmarks.any { it.id == w.id } }, {
+            if (state.slot == slot && state.bookmarks.none { it.id == w.id }) change(state.toggleBookmark(w))
+        })
+    }
     var access by mutableStateOf(false)
     var chat by mutableStateOf(false)
     val feedAdvance = FeedAdvance()
     internal val captions = CaptionController(app, viewModelScope)
-    internal fun captionKey() = key.takeIf { state.real && hasKey && it.isNotBlank() }
+    internal fun captionKey() = keys[AiProvider.BAILIAN]?.takeIf { state.real && !configuring }
     internal fun captionCharge() = charge(state.limit)
+    internal suspend fun saveLibrary() = writer.flush(state)
     override fun onCleared() {
         captions.stop()
         super.onCleared()
@@ -44,7 +75,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             notifyUser("分享内容为空或太长，请分次粘贴作品链接")
             return
         }
-        val occupied = shared != null && (captions.visible || related != null || chat || access || busy || configuring)
+        val occupied = shared != null && (captions.visible || folderWork != null || related != null || chat || access || busy || configuring)
         if (occupied || !imports.start(shared)) {
             notifyUser("保留当前操作。请完成后重新分享，或复制链接到「导入兴趣」。")
             return
@@ -110,7 +141,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val s = state
-        val secret = key
+        val selectedModel = session()
         val scope = if (form.fromImports || s.tab != 0) s.profile.copy(query = "") else s.profile
         if (Related.query(seed).isEmpty()) {
             related = form.copy(message = "没有可用的主题，换一条作品试试。")
@@ -118,7 +149,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (s.real && (!hasKey || used >= s.limit)) {
             refreshUsage()
-            related = form.copy(message = if (!hasKey) "请返回 AI 设置，先填写百炼密钥。" else "今天的 AI 次数已用完。")
+            related = form.copy(message = if (!hasKey) "请先到 AI 设置填写当前服务的密钥。" else "今天的 AI 次数已用完。")
             return
         }
         val ticket = ++generation
@@ -128,7 +159,11 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             fun current() = generation == ticket && state.slot == s.slot && related != null
             try {
                 val list = withContext(Dispatchers.Default) {
-                    if (s.real) Related.search(Bailian, secret, seed, source, scope, charge(s.limit))
+                    if (s.real) {
+                        val candidates = AiText.search(requireNotNull(selectedModel), Related.query(seed), "",
+                            source, emptyList(), null, charge(s.limit)).filter { source == "全部" || it.source == source }
+                        Related.select(seed, source, scope, candidates, demo = false)
+                    }
                     else Related.select(seed, source, scope, Demo.items, demo = true)
                 }
                 if (!current()) return@launch
@@ -219,13 +254,12 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var configuring by mutableStateOf(false)
         private set
-    private var key = ""
     private var generation = 0
     private var running: Job? = null
     private val notices = Channel<String>(Channel.BUFFERED)
     val notifications = notices.receiveAsFlow()
     fun notifyUser(msg: String) { notices.trySend(msg) }
-    private val vault = KeyVault(app)
+    private val vaults = AiProvider.entries.associateWith { KeyVault(app, it) }
     private val budget = Allowance(app)
     private val db = IslandDb.get(app).snapshots()
     private val writer = SnapshotWriter(viewModelScope, db::applyChanges) {
@@ -259,9 +293,15 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                     decoded to fresh
                 }
                 cleanInstall = fresh
-                key = withContext(Dispatchers.IO) { vault.load() }.orEmpty()
-                remembered = key.isNotBlank()
-                hasKey = remembered
+                val recovered = withContext(Dispatchers.IO) {
+                    vaults.mapNotNull { (provider, vault) ->
+                        vault.load()?.takeIf { it.isNotBlank() }?.let { provider to it }
+                    }
+                }
+                for ((provider, secret) in recovered) {
+                    keys[provider] = secret
+                    savedKeys[provider] = true
+                }
                 // A new explicit system share takes priority over a stale external visit.
                 if (imports.ui != null && restored.profile.relatedReturn != null) {
                     state = restored.update(restored.profile.copy(relatedReturn = null))
@@ -273,6 +313,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 refreshUsage()
                 ready = true
+                change(state.pruneHistory())
+                knowledge.schedule()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { storageError = true }
         }
@@ -323,8 +365,16 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
 
     fun change(next: IslandState) {
         if (!ready || configuring || next == state) return
+        val before = state
         state = next
         writer.offer(next)
+        if (before.slot != next.slot) {
+            libraryTab = 0
+            folderWork = null
+            knowledge.reset()
+        }
+        if (before.slot != next.slot || next.library !== before.library || next.bookmarks !== before.bookmarks)
+            knowledge.schedule()
     }
     fun update(p: Profile) = change(state.update(p))
     fun touched() { interacted = true }
@@ -360,49 +410,74 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         busy = false
         pending = null
     }
-    fun setAccess(raw: String, keep: Boolean, limit: Int, automatic: Boolean, live: Boolean, clear: Boolean) {
-        if (configuring) return
-        val newKey = if (clear) "" else raw.trim().ifBlank { key }
-        if (live && newKey.isBlank() && !clear) { notifyUser("请先输入北京地域的百炼密钥"); return }
+    fun setAccess(provider: AiProvider, model: String, raw: String, keep: Boolean, limit: Int,
+                  automatic: Boolean, live: Boolean, clear: Boolean) {
+        if (configuring || captions.busy) return
+        val newKey = if (clear) "" else raw.trim().ifBlank { keys[provider].orEmpty() }
+        val name = model.trim().ifBlank { provider.defaultModel }
+        if (live && !clear && newKey.isBlank()) { notifyUser("请填写${provider.label}的密钥"); return }
         if (newKey.isNotEmpty() && (newKey.length !in 8..512 || newKey.any { it.code !in 33..126 })) {
             notifyUser("请检查密钥格式"); return
         }
-        cancel()
-        configuring = true
-        if (clear) {
-            key = ""
-            hasKey = false
+        if (live && (!provider.validModel(name) || privateInput(name) || name.contains(newKey))) {
+            notifyUser("请检查模型名，密钥只能填在密钥栏"); return
         }
+        if (live && keys.any { (p, value) -> p != provider && newKey == value }) {
+            notifyUser("请为不同服务分别填写对应的密钥"); return
+        }
+        val before = if (clear || (live && raw.isNotBlank() && newKey != keys[provider]))
+            state.revokeKnowledge(provider) else state
+        val vault = vaults.getValue(provider)
+        cancel()
+        knowledge.reset()
+        configuring = true
         viewModelScope.launch {
             try {
-                val outcome = AccessSettings.apply(state, limit, live && newKey.isNotBlank(), automatic, clear,
+                if (clear) {
+                    keys.remove(provider)
+                    savedKeys.remove(provider)
+                }
+                if (clear && provider != before.provider) {
+                    state = before
+                    writer.offer(before)
+                    withContext(Dispatchers.IO) { vault.clear() }
+                    access = false
+                    notifyUser("已清除${provider.label}的密钥")
+                    return@launch
+                }
+                val selected = if (live && !clear) before.copy(provider = provider,
+                    models = before.models + (provider.name to name)) else before
+                val outcome = AccessSettings.apply(selected, limit, live && newKey.isNotBlank(), automatic, clear,
                     writer::flush, { state = it }) {
-                    withContext(Dispatchers.IO) {
-                        if (keep && newKey.isNotBlank()) vault.save(newKey) else vault.clear()
+                    if (clear || live) {
+                        withContext(Dispatchers.IO) {
+                            if (keep && newKey.isNotBlank()) vault.save(newKey) else vault.clear()
+                        }
+                        if (live && !clear) {
+                            keys[provider] = newKey
+                            savedKeys[provider] = keep
+                        }
                     }
-                    key = newKey
-                    hasKey = newKey.isNotBlank()
-                    remembered = keep && hasKey
                 }
                 if (outcome != AccessSettings.Outcome.SAVED) {
                     notifyUser(when (outcome) {
-                        AccessSettings.Outcome.UNCHANGED -> "设置未保存，原设置仍有效。请检查本机空间后重试"
+                        AccessSettings.Outcome.UNCHANGED -> "设置未保存，请检查本机空间后重试"
                         AccessSettings.Outcome.CREDENTIAL_CLEARED -> "密钥已清除，其他设置未保存，请检查本机空间"
-                        else -> "未能启用百炼，已暂停自动推荐，请检查本机空间"
+                        else -> "服务未启用，已暂停自动推荐，请检查本机空间"
                     })
                     return@launch
                 }
+                if (before.slot != state.slot) libraryTab = 0
                 access = false
                 notifyUser(when {
                     clear -> "已清除密钥，回到本地演示"
-                    state.real -> "已启用百炼，点击「找作品」开始"
+                    state.real -> "已启用${provider.label} · $name"
                     else -> "已切换到本地演示"
                 })
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                notifyUser(if (clear) "已停用密钥，本机存储清除失败，请重试" else "已暂停自动推荐，凭证未保存，请重试")
-            }
-            finally { configuring = false }
+                notifyUser(if (clear) "已停用密钥，本机存储清除失败，请重试" else "凭证未保存，请重试")
+            } finally { configuring = false; knowledge.schedule() }
         }
     }
 
@@ -441,6 +516,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val s = state
         val destination = anchor.copy(opened = w.id)
         val origin = related
+        if (origin == null && s.tab == 1 && libraryTab != 0) return writer.flush(s)
         if (origin != null) {
             if (origin.choosing || origin.items.none { it.id == w.id }) return false
             related = origin.copy(anchor = destination)
@@ -457,7 +533,7 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun remember(text: String) {
-        if (PrivateText.suspect(text, key)) {
+        if (privateInput(text)) {
             notifyUser("这段话可能含有密钥，请先删去")
             return
         }
@@ -472,12 +548,12 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
             notifyUser("$it，请调整后再发")
             return false
         }
-        if (PrivateText.suspect(text, key)) {
+        if (privateInput(text)) {
             notifyUser("这段话可能含有密钥，请删去后重试")
             return false
         }
         touched()
-        if (!search && CardExplanation.recognizes(text)) {
+        if (!search && CardExplanation.recognizes(text) && (!state.real || !hasKey || used >= state.limit)) {
             val p = state.profile
             val reply = CardExplanation.reply(chatCard, state)
             val exchange = listOf(Line(text.trim(), true, local = true), Line(reply, false, state.gull, local = true))
@@ -550,7 +626,8 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
         val ticket = ++generation
         val history = if (fromChat) Dialogue.history(p, text, search) else emptyList()
         val effective = if (search) Dialogue.refined(text, history) else text
-        val token = key
+        val selectedModel = session()
+        val activeCard = chatCard
         val match = DemoMatch(text)
         val topic = match.positiveTopic
         if (fromChat) update(Dialogue.begin(s.profile, text))
@@ -577,14 +654,15 @@ class IslandViewModel(app: Application) : AndroidViewModel(app) {
                         if (s.gull) "海风正好，想出航去看看什么？切到「找作品」，我可以从演示选集里挑几条。"
                         else "我在灯塔下听着呢。现在是本地演示，可以试试找摄影、编程或生活作品。"
                     } else withContext(Dispatchers.IO) {
-                        Bailian.chat(token, text, Dialogue.background(p, text), history, s.gull, charge)
+                        PartnerAI.reply(requireNotNull(selectedModel), s, activeCard, text, history, charge)
                     }
                     if (current()) addReply(msg, success = true)
                     return@launch
                 }
                 val candidates = if (s.real) withContext(Dispatchers.IO) {
                     val continuing = if (append) p.feed.takeLast(Browse.BATCH).map { it.title } else null
-                    Bailian.candidates(token, text, p.preference(s.auto), requested ?: p.source, history, continuing, charge)
+                    AiText.search(requireNotNull(selectedModel), text, p.preference(s.auto), requested ?: p.source,
+                        history, continuing, charge)
                 } else { delay(180); Demo.items }
                 if (!current()) return@launch
                 val now = if (fromChat) state.profile.forQuestion(requested, ignoreOnce) else state.profile

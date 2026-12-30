@@ -50,8 +50,11 @@ class IslandOverlayService : Service() {
         private var serial = 0L
         private var pending = 0L
         private var requested = 0L
+        private val handoff = Handler(Looper.getMainLooper())
+        private var pendingFavorite: OverlayFavorite? = null
+        private val expire = Runnable { pendingFavorite = null }
 
-        fun begin(context: Context, gull: Boolean) {
+        internal fun begin(context: Context, gull: Boolean, favorite: OverlayFavorite? = null) {
             if (!Settings.canDrawOverlays(context)) return
             val token = ++serial
             val command = Intent(context, IslandOverlayService::class.java)
@@ -59,11 +62,17 @@ class IslandOverlayService : Service() {
             if (context.startForegroundService(command) != null) {
                 requested = token
                 pending = token
+                // Only the trip number crosses Binder. A lost start must not retain the owner.
+                handoff.removeCallbacks(expire)
+                pendingFavorite = favorite
+                if (favorite != null) handoff.postDelayed(expire, 10_000)
             }
         }
 
         fun end(context: Context) {
             requested = 0L
+            handoff.removeCallbacks(expire)
+            pendingFavorite = null
             if (pending == 0L) {
                 val stop = Intent(context, IslandOverlayService::class.java)
                 context.stopService(stop)
@@ -78,6 +87,9 @@ class IslandOverlayService : Service() {
     private var rightEdge = true
     private var heightFraction = .42f
     private var gull = false
+    private var activeTrip = 0L
+    private var favorite: OverlayFavorite? = null
+    private var star: TextView? = null
     private val permissionChange = AppOpsManager.OnOpChangedListener { _, _ ->
         main.post { if (watching && !Settings.canDrawOverlays(this)) stopSelf() }
     }
@@ -90,7 +102,11 @@ class IslandOverlayService : Service() {
             return START_NOT_STICKY
         }
         val trip = intent.getLongExtra(EXTRA_TRIP, -1L)
-        if (pending == trip) pending = 0L
+        val binding = if (pending == trip) {
+            pending = 0L
+            handoff.removeCallbacks(expire)
+            pendingFavorite.also { pendingFavorite = null }
+        } else null
         gull = intent.getBooleanExtra(EXTRA_GULL, false)
         try {
             val notice = notification()
@@ -110,6 +126,8 @@ class IslandOverlayService : Service() {
             }
             main.removeCallbacksAndMessages(null)
             main.postDelayed({ stopSelf() }, MAX_TRIP_MS)
+            activeTrip = trip
+            favorite = binding
             attach()
         } catch (_: RuntimeException) {
             // Users may revoke access between the check and addView; OEMs can reject the FGS too.
@@ -187,6 +205,10 @@ class IslandOverlayService : Service() {
         val density = context.resources.displayMetrics.density
         fun dp(n: Int) = (density * n).roundToInt()
         val frame = FrameLayout(context)
+        val button = favorite?.star(context) { window === frame && activeTrip == requested }
+        star = button
+        // Keep the original 68 × 80 dp pet and close targets together at the screen edge.
+        val partner = if (button == null) frame else FrameLayout(context)
         val pet = ImageView(context).apply {
             setImageResource(if (gull) R.drawable.pet_gull else R.drawable.pet_cat)
             contentDescription = if (gull) "远航海鸥，点击回到孤岛" else "守塔猫，点击回到孤岛"
@@ -205,17 +227,32 @@ class IslandOverlayService : Service() {
             elevation = dp(4).toFloat()
             setOnClickListener { stopSelf() }
         }
-        frame.addView(pet, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-        frame.addView(close, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END))
-        frame.post {
+        partner.addView(pet, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        partner.addView(close, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END))
+        partner.post {
             // Expand the small cross into the otherwise empty area around it.
             val target = Rect()
             close.getHitRect(target)
             target.inset(-dp(9), -dp(5))
-            frame.touchDelegate = TouchDelegate(target, close)
+            partner.touchDelegate = TouchDelegate(target, close)
         }
 
-        val params = WindowManager.LayoutParams(dp(68), dp(80),
+        fun edge(right: Boolean) = Gravity.getAbsoluteGravity(
+            if (right) Gravity.END else Gravity.START, View.LAYOUT_DIRECTION_LTR)
+        fun align() {
+            if (button == null) return
+            partner.layoutParams = FrameLayout.LayoutParams(dp(68), dp(80), edge(rightEdge))
+            button.layoutParams = FrameLayout.LayoutParams(dp(44), dp(44), edge(!rightEdge) or Gravity.BOTTOM)
+                .apply { bottomMargin = dp(6) }
+        }
+        if (button != null) {
+            button.background = circle(0xEB213F43.toInt(), Color.WHITE, dp(1))
+            frame.addView(partner)
+            frame.addView(button)
+            align()
+        }
+        val width = dp(68) + if (button == null) 0 else dp(46)
+        val params = WindowManager.LayoutParams(width, dp(80),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT).apply {
@@ -280,6 +317,7 @@ class IslandOverlayService : Service() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (dragging) {
                         rightEdge = params.x >= (maxX + minX) / 2
+                        align()
                         heightFraction = (params.y - minY).toFloat() / (maxY - minY).coerceAtLeast(1)
                         move(if (rightEdge) maxX else minX, params.y)
                     } else if (event.actionMasked == MotionEvent.ACTION_UP) {
@@ -302,6 +340,8 @@ class IslandOverlayService : Service() {
     }
 
     private fun detach() {
+        star?.setOnClickListener(null)
+        star = null
         val old = window ?: return
         window = null
         try { windows?.removeViewImmediate(old) } catch (_: IllegalArgumentException) { /* Already detached. */ }
@@ -310,6 +350,7 @@ class IslandOverlayService : Service() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        favorite = null
         detach()
         if (watching) {
             watching = false
