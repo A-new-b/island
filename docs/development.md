@@ -40,7 +40,9 @@ npm run pack
 
 ## 自托管
 
-复制 `.env.example` 为 `.env`，填入 ISLAND_TOKENS（自备随机令牌，多个以逗号分隔）。没有模型 Key 仍能搜索 RSS/Atom。
+详细的数据采集、B 站简介与多图本地缓存、以及 OpenAI/GPT 兼容模型接入流程见 [后端采集与 LLM 架构方案](backend-pipeline.md)。
+
+复制 `.env.example` 为 `.env`，填入 ISLAND_TOKENS（自备随机令牌，多个以逗号分隔）。没有模型 Key 仍能搜索 RSS/Atom 与已入库内容。
 
 ```sh
 docker compose up -d --build

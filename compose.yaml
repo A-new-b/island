@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     ports:
-      - "127.0.0.1:8000:8000"
+      - "${ISLAND_BIND:-127.0.0.1:8000}:8000"
     volumes:
       - island-data:/data
     env_file: .env

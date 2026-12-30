@@ -3,7 +3,17 @@ const root=$('#app'), modal=$('#dialog')
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const routes={discover:['发现','compass'],saved:['收藏','bookmark'],prefs:['偏好','sliders-horizontal']}
 const defaults={interests:[],wish:'喜欢真实的创作过程、亲身实践和有用的生活经验。',avoid:['贩卖焦虑','营销软文','标题党','AI 流水文'],blocked:[],less:[],saved:[],ai:[],positive:[]}
-const photoSrc=name=>'assets/'+name+'.jpg'
+const photoSrc=x=>{
+ if(typeof x==='string')return 'assets/'+x+'.jpg'
+ if(x?.cover&&(/^(https?:\/\/|\/media\/)/i.test(x.cover)))return x.cover
+ return 'assets/'+(x?.photo||'lake')+'.jpg'
+}
+function formatDuration(sec){
+ sec=Number(sec||0)
+ if(!sec||sec<0)return ''
+ const h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=Math.floor(sec%60)
+ return h?`${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`:`${m}:${String(s).padStart(2,'0')}`
+}
 let state={...defaults}
 try { Object.assign(state,JSON.parse(localStorage.getItem('island-v1'))) } catch {}
 // Older installs pre-selected the same five topics on every device.
@@ -39,7 +49,7 @@ function card(x){
  const liked=state.positive.includes(x.url)
  return `<article class="card" data-url="${esc(x.url)}">
   <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">
-    <div class="photo"><img alt="" src="${photoSrc(x.photo)}">${video?`<span aria-label="视频">${icon('play',13)}</span>`:''}</div>
+    <div class="photo"><img alt="" src="${esc(photoSrc(x))}">${video?`<span aria-label="视频">${icon('play',13)}</span>`:''}</div>
     <div class="copy"><h2>${esc(x.title)}</h2><p>${esc(x.reason)}</p></div>
   </a>
   <div class="foot">
@@ -207,7 +217,7 @@ function search(){
  input.oninput=()=>{
   keyword=input.value.trim()
   const results=all().filter(x=>!state.blocked.includes(x.url)&&[x.title,x.topic,x.reason,sourceOf(x)].join(' ').toLowerCase().includes(keyword.toLowerCase()))
-  $('#results').innerHTML=`<p class="note">${results.length?'找到 '+results.length+' 条':'没有匹配的内容'} · <button data-do="websearch">去 AI 探索</button></p>`+results.map(x=>`<a class="result" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer"><img src="${photoSrc(x.photo)}" alt=""><div>${esc(x.title)}<small>${esc(sourceOf(x))} · ${esc(x.topic)}</small></div>${icon('arrow-up-right',16)}</a>`).join('')
+  $('#results').innerHTML=`<p class="note">${results.length?'找到 '+results.length+' 条':'没有匹配的内容'} · <button data-do="websearch">去 AI 探索</button></p>`+results.map(x=>`<a class="result" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(photoSrc(x))}" alt=""><div>${esc(x.title)}<small>${esc(sourceOf(x))} · ${esc(x.topic)}</small></div>${icon('arrow-up-right',16)}</a>`).join('')
  }
  input.oninput()
 }
@@ -278,7 +288,7 @@ document.addEventListener('click',e=>{
   case 'more':
    dialog('作品选项',`<p class="quote">${esc(selected.title)}</p>
    ${entry(state.saved.includes(selected.url)?'取消收藏':'收藏作品','保存在本机的收藏页','bookmark','bookmark')}
-   ${entry('推荐理由','查看内容介绍与推荐依据','why','sparkles')}
+   ${entry('简介与预览','查看推荐理由、原站简介与视频画面','why','sparkles')}
    ${entry('保留话题，换种讲法','少看「'+esc(selected.style)+'」，保留「'+esc(selected.topic)+'」','style','sliders-horizontal')}
    ${entry('不再显示此条','只隐藏这一条，不影响你的兴趣','hide','eye-off')}
    ${entry('调整长期偏好','修改喜欢的话题和希望少看的内容','prefs','pen-line')}`)
@@ -287,11 +297,17 @@ document.addEventListener('click',e=>{
   case 'hide':hide(false);break
   case 'prefs':modal.close();location.hash='prefs';break
   case 'why':{
-   const {style,topic:t,query,reason}=selected
+   const {style,topic:t,query,reason,description,author,duration,images,cover:itemCover,url}=selected
    const similar=all().some(p=>p.url!==selected.url&&p.topic===t&&state.positive.includes(p.url)&&!state.blocked.includes(p.url))
    const why=state.interests.includes(t)?'你选择了「'+t+'」作为感兴趣的话题。':similar?'你标记过类似的作品值得看。':'这条内容来自'+(query?(selected.origin||'联网搜索')+'。':'岛上体验选集。')
-   dialog('推荐理由',`<p class="quote">${esc(why)}${esc(reason)}</p>
-    <p class="note">${esc(style)} · ${query?'内容以原站为准':'编辑选集，依据本地偏好排序'}。配图仅示意。</p>${entry('调整这条推荐','隐藏此条，或保留话题换种讲法','more','sliders-horizontal')}`)
+   const metaParts=[author,formatDuration(duration),style].filter(Boolean)
+   const framesHtml=Array.isArray(images)&&images.length?`<div class="frames">${images.slice(0,4).map(src=>`<img src="${esc(src)}" alt="内容预览" loading="lazy">`).join('')}</div>`:''
+   const descHtml=description&&description.trim()&&description.trim()!==reason.trim()?`<div class="desc-box"><b>原站简介</b><p>${esc(description)}</p></div>`:''
+   dialog(framesHtml||descHtml?'作品简介与预览':'推荐理由',`<p class="quote">${esc(why)}${esc(reason)}</p>
+    ${framesHtml}${descHtml}
+    <p class="note">${esc(metaParts.join(' · '))} · ${itemCover?'已缓存原站封面':'配图仅示意'}。</p>
+    <div class="formfoot"><a class="primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">前往原站观看 ${icon('arrow-up-right',16)}</a></div>
+    ${entry('调整这条推荐','隐藏此条，或保留话题换种讲法','more','sliders-horizontal')}`)
    break
   }
  }

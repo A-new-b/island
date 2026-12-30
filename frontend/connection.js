@@ -2,7 +2,7 @@
 let connection=null,apiKey='',running
 function serverAddress(value){
  const u=new URL(value.trim())
- if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))throw Error('远程服务器请使用 HTTPS')
+ if(!['https:','http:'].includes(u.protocol))throw Error('请填写 http:// 或 https:// 地址')
  if(u.username||u.password||u.search||u.hash)throw Error('请填写不带凭据和参数的服务地址')
  return u.href.replace(/\/$/,'')
 }
@@ -69,6 +69,17 @@ function settings(){
     if(typeof info.web!=='boolean'||!Number.isInteger(info.items))throw Error('服务不兼容')
     connection={url,token,info}
     state.server=url;save()
+    try{
+     const feed=await serverCall(connection,'items?limit=48',null,AbortSignal.timeout(12000))
+     const incoming=(feed.items||[]).map((x,i)=>mapServerItem(x,i,'后端内容库')).filter(safeArticle)
+     if(incoming.length){
+      const unique=new Map(incoming.map(item=>[item.url,item]))
+      const kept=state.ai.filter(x=>!unique.has(x.url))
+      state.ai=[...unique.values(),...kept.filter((x,i)=>i<48||state.saved.includes(x.url)||state.positive.includes(x.url))]
+      save()
+      if(page()==='discover')render()
+     }
+    }catch{}
    }else{
     apiKey=f.elements.key.value.trim()||apiKey
     connection=null
@@ -82,17 +93,31 @@ function settings(){
   apiKey='';connection=null;delete state.server;save();modal.close();notify('已清除凭据')
  }
 }
+function resolveMedia(path){
+ if(!path||typeof path!=='string')return ''
+ if(/^https?:\/\//i.test(path))return path
+ if(path.startsWith('/')&&connection?.url)return connection.url+path
+ return ''
+}
+function mapServerItem(x,i,queryLabel){
+ const originMap={rss:'订阅源',bilibili:'B 站入库',web:'联网搜索'}
+ return {
+  title:String(x.title||''),url:x.url,topic:String(x.topic||'探索').slice(0,22),
+  reason:String(x.reason||'点击查看原文'),description:String(x.description||''),
+  style:String(x.style||'作品').slice(0,22),
+  origin:originMap[x.origin]||'内容库',query:queryLabel||'主题探索',
+  author:String(x.author||''),duration:Number(x.duration||0),
+  cover:resolveMedia(x.cover),
+  images:Array.isArray(x.images)?x.images.map(resolveMedia).filter(Boolean):[],
+  photo:cover(x.topic,i)
+ }
+}
 async function serverItems(query,web,signal){
  const result=await serverCall(connection,query?'search':'discover',{
   q:query,web,topics:state.interests.slice(0,20)
  },signal)
  connection.info.used=result.used
- return result.items.map((x,i)=>({
-  title:String(x.title||''),url:x.url,topic:String(x.topic||'探索').slice(0,22),
-  reason:String(x.reason||'点击查看原文'),style:String(x.style||'作品').slice(0,22),
-  origin:x.origin==='rss'?'订阅源':'联网搜索',query:query||'主题探索',
-  photo:cover(x.topic,i)
- }))
+ return result.items.map((x,i)=>mapServerItem(x,i,query||'主题探索'))
 }
 function cover(topic,i){
  const map={'摄影':'camera','编程':'pc','手作':'wood','生活':'book','自然':'forest'}
