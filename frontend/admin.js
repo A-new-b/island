@@ -56,14 +56,16 @@ function renderConfig(data) {
   f.elements.astra_vision.checked = c.astra_vision !== false
   f.elements.min_views.value = c.min_views ?? 1000
   f.elements.min_duration.value = c.min_duration ?? 60
-  f.elements.min_like_rate_pct.value = Number(((c.min_like_rate ?? 0.015) * 100).toFixed(2))
+  f.elements.min_like_rate_pct.value = Number(((c.min_like_rate ?? 0) * 100).toFixed(2))
   f.elements.crawl_interval_min.value = c.crawl_interval_min ?? 30
-  f.elements.crawl_batch.value = c.crawl_batch ?? 12
-  f.elements.popular_pages.value = c.popular_pages ?? 2
+  f.elements.crawl_batch.value = c.crawl_batch ?? 18
+  f.elements.popular_pages.value = c.popular_pages ?? 0
   f.elements.astra_min_score.value = c.astra_min_score ?? 6.0
   f.elements.archive_min_views.value = c.archive_min_views ?? 50000
+  f.elements.archive_low_min_views.value = c.archive_low_min_views ?? 5000
+  f.elements.archive_days.value = c.archive_days ?? 365
   f.elements.archive_min_duration.value = c.archive_min_duration ?? 120
-  f.elements.archive_min_like_rate_pct.value = Number(((c.archive_min_like_rate ?? 0.03) * 100).toFixed(2))
+  f.elements.archive_min_like_rate_pct.value = Number(((c.archive_min_like_rate ?? 0) * 100).toFixed(2))
   f.elements.archive_interval_min.value = c.archive_interval_min ?? 10
   f.elements.archive_batch.value = c.archive_batch ?? 10
 
@@ -207,6 +209,8 @@ $('#cfgForm').onsubmit = async e => {
     popular_pages: Number(f.elements.popular_pages.value),
     astra_min_score: Number(f.elements.astra_min_score.value),
     archive_min_views: Number(f.elements.archive_min_views.value),
+    archive_low_min_views: Number(f.elements.archive_low_min_views.value),
+    archive_days: Number(f.elements.archive_days.value),
     archive_min_duration: Number(f.elements.archive_min_duration.value),
     archive_min_like_rate: Number(f.elements.archive_min_like_rate_pct.value) / 100,
     archive_interval_min: Number(f.elements.archive_interval_min.value),

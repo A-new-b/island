@@ -557,22 +557,24 @@ def save_user_state(db: sqlite3.Connection, user_id: int, patch: dict) -> dict:
 
 
 DEFAULT_CRAWLER_CONFIG = {
-    # Recent crawler (lower threshold to catch fresh niche gems)
+    # Recent crawler: focuses on vertical regions + recent related videos (less site-wide popular noise)
     "crawl_enabled": True,
     "crawl_interval_min": 30,
-    "crawl_batch": 12,
+    "crawl_batch": 18,
     "min_views": 1000,
     "min_duration": 60,
-    "min_like_rate": 0.015,
-    "popular_pages": 2,
-    "bilibili_rids": [36, 188, 160, 95, 161, 231, 212, 181],
-    # Historical / evergreen archive crawler (stricter threshold, faster backfill)
+    "min_like_rate": 0.0,
+    "popular_pages": 0,
+    "bilibili_rids": [36, 188, 160, 95, 161, 231, 212, 181, 177, 250],
+    # Historical backfill crawler: 1-year window by default, high-tier first then auto-fallback to low-tier
     "archive_enabled": True,
     "archive_interval_min": 10,
     "archive_batch": 10,
+    "archive_days": 365,
     "archive_min_views": 50000,
+    "archive_low_min_views": 5000,
     "archive_min_duration": 120,
-    "archive_min_like_rate": 0.03,
+    "archive_min_like_rate": 0.0,
     # Astra curation settings
     "astra_enabled": False,
     "astra_vision": True,
@@ -606,13 +608,15 @@ def save_crawler_config(db: sqlite3.Connection, patch: dict) -> dict:
             cfg[bkey] = bool(patch[bkey])
     int_bounds = {
         "crawl_interval_min": (5, 1440),
-        "crawl_batch": (1, 40),
+        "crawl_batch": (1, 50),
         "min_views": (0, 10_000_000),
         "min_duration": (0, 7200),
         "popular_pages": (0, 8),
         "archive_interval_min": (3, 1440),
-        "archive_batch": (1, 40),
+        "archive_batch": (1, 50),
+        "archive_days": (0, 3650),
         "archive_min_views": (0, 50_000_000),
+        "archive_low_min_views": (0, 10_000_000),
         "archive_min_duration": (0, 7200),
     }
     for ikey, (lo, hi) in int_bounds.items():

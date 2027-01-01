@@ -62,7 +62,7 @@ ENRICH_DELAY = max(0.5, float(os.getenv("ISLAND_ENRICH_DELAY", "2.5")))
 WATERMARK = max(6, int(os.getenv("ISLAND_PREFETCH_WATERMARK", "15")))
 MEDIA_DIR = Path(os.getenv("ISLAND_MEDIA_DIR", "media")).resolve()
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 
 def _get_prefetch_status(user_id: int) -> dict:

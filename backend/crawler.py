@@ -1,6 +1,7 @@
-"""Dual Bilibili crawlers (Recent low-bar + Historical Archive high-bar) and Astra curation."""
+"""Dual Bilibili crawlers (Recent vertical expansion + Tiered Historical backfill) and Astra curation."""
 import asyncio
 import logging
+import time
 from pathlib import Path
 
 import httpx
@@ -95,9 +96,63 @@ def _record_bili_item(found: dict[str, dict], raw: dict, source_tag: str) -> Non
         }
 
 
+def _engagement_rank(x: dict) -> float:
+    views = max(1, int(x.get("views") or 0))
+    likes = int(x.get("likes") or 0)
+    favs = int(x.get("favs") or 0)
+    coins = int(x.get("coins") or 0)
+    # Soft engagement signal (like/fav/coin ratio boosts ranking without hard-dropping low-like tutorials)
+    soft_ratio = (likes + favs * 2 + coins * 2) / views
+    return soft_ratio * 8000.0 + min(views, 1_500_000) / 80000.0
+
+
 async def _fetch_recent_candidates(client: httpx.AsyncClient, cfg: dict) -> list[dict]:
-    """Recent Bilibili pool: popular pages + 3-day regional rankings."""
+    """Recent pool: selected vertical regions (3-day) + recent (<=30d) related expansion + optional popular."""
     found: dict[str, dict] = {}
+    regional_bvids: list[str] = []
+
+    # 1. Vertical regional 3-day rankings (avoids site-wide entertainment popular noise)
+    for rid in cfg.get("bilibili_rids") or []:
+        try:
+            r = await client.get(
+                "https://api.bilibili.com/x/web-interface/ranking/region",
+                params={"rid": int(rid), "day": 3},
+                headers=BILI_HEADERS,
+                timeout=15,
+            )
+            r.raise_for_status()
+            payload = r.json()
+            if payload.get("code") == 0 and isinstance(payload.get("data"), list):
+                for idx, item in enumerate(payload["data"]):
+                    if isinstance(item, dict):
+                        _record_bili_item(found, item, f"crawl:bili:rid{rid}")
+                        if idx == 0 and item.get("bvid"):
+                            regional_bvids.append(item["bvid"])
+        except (httpx.HTTPError, ValueError) as exc:
+            logging.warning("Bilibili region rid=%s failed: %s", rid, type(exc).__name__)
+        await asyncio.sleep(0.3)
+
+    # 2. Expand recent videos (published within last 30 days) via related graph on regional leaders
+    recent_cutoff = int(time.time()) - 30 * 86400
+    for bvid in regional_bvids[:5]:
+        try:
+            r = await client.get(
+                "https://api.bilibili.com/x/web-interface/archive/related",
+                params={"bvid": bvid},
+                headers=BILI_HEADERS,
+                timeout=15,
+            )
+            r.raise_for_status()
+            payload = r.json()
+            if payload.get("code") == 0 and isinstance(payload.get("data"), list):
+                for item in payload["data"]:
+                    if isinstance(item, dict) and int(item.get("pubdate") or 0) >= recent_cutoff:
+                        _record_bili_item(found, item, f"crawl:bili:recent_rel:{bvid}")
+        except (httpx.HTTPError, ValueError) as exc:
+            logging.warning("Bilibili recent related (%s) failed: %s", bvid, type(exc).__name__)
+        await asyncio.sleep(0.35)
+
+    # 3. Optional site-wide popular pages (default 0 so recent feed stays focused on chosen regions)
     popular_pages = int(cfg.get("popular_pages") or 0)
     for pn in range(1, popular_pages + 1):
         try:
@@ -117,56 +172,25 @@ async def _fetch_recent_candidates(client: httpx.AsyncClient, cfg: dict) -> list
             logging.warning("Bilibili popular p%d failed: %s", pn, type(exc).__name__)
         await asyncio.sleep(0.35)
 
-    for rid in cfg.get("bilibili_rids") or []:
-        try:
-            r = await client.get(
-                "https://api.bilibili.com/x/web-interface/ranking/region",
-                params={"rid": int(rid), "day": 3},
-                headers=BILI_HEADERS,
-                timeout=15,
-            )
-            r.raise_for_status()
-            payload = r.json()
-            if payload.get("code") == 0 and isinstance(payload.get("data"), list):
-                for item in payload["data"]:
-                    if isinstance(item, dict):
-                        _record_bili_item(found, item, f"crawl:bili:rid{rid}")
-        except (httpx.HTTPError, ValueError) as exc:
-            logging.warning("Bilibili region rid=%s failed: %s", rid, type(exc).__name__)
-        await asyncio.sleep(0.35)
-
     items = list(found.values())
-    items.sort(
-        key=lambda x: ((x["likes"] / max(1, x["views"])) * 10000 + min(x["views"], 500_000) / 50000),
-        reverse=True,
-    )
+    items.sort(key=_engagement_rank, reverse=True)
     return items
 
 
 async def _fetch_archive_candidates(db, client: httpx.AsyncClient, cfg: dict) -> list[dict]:
-    """Historical/Evergreen Bilibili pool: all-time precious classics + related-video graph walk + 7-day regions."""
+    """Broad historical pool: multi-seed related graph walk (300-400 candidates/round) + 7d regions + precious."""
     found: dict[str, dict] = {}
+    archive_days = int(cfg.get("archive_days") or 365)
+    min_pubdate = (int(time.time()) - archive_days * 86400) if archive_days > 0 else 0
 
-    # 1. Official all-time classics ("入站必刷", 98 videos spanning years)
-    try:
-        r = await client.get(
-            "https://api.bilibili.com/x/web-interface/popular/precious",
-            params={"page_size": 50, "page": 1},
-            headers=BILI_HEADERS,
-            timeout=15,
-        )
-        r.raise_for_status()
-        payload = r.json()
-        if payload.get("code") == 0:
-            for item in (payload.get("data") or {}).get("list") or []:
-                if isinstance(item, dict):
-                    _record_bili_item(found, item, "archive:bili:precious")
-    except (httpx.HTTPError, ValueError) as exc:
-        logging.warning("Bilibili precious failed: %s", type(exc).__name__)
-    await asyncio.sleep(0.35)
+    def maybe_record(item: dict, tag: str) -> None:
+        pub = int(item.get("pubdate") or 0)
+        if min_pubdate > 0 and pub > 0 and pub < min_pubdate:
+            return
+        _record_bili_item(found, item, tag)
 
-    # 2. Graph-walk related historical videos (2019-2026) from existing Bilibili seeds in DB
-    seed_urls = sample_bvid_seeds(db, limit=6)
+    # 1. Broad related-video graph walk across 9 random Bilibili videos already in DB
+    seed_urls = sample_bvid_seeds(db, limit=9)
     for su in seed_urls:
         bvid = extract_bvid(su)
         if not bvid:
@@ -183,13 +207,13 @@ async def _fetch_archive_candidates(db, client: httpx.AsyncClient, cfg: dict) ->
             if payload.get("code") == 0 and isinstance(payload.get("data"), list):
                 for item in payload["data"]:
                     if isinstance(item, dict):
-                        _record_bili_item(found, item, f"archive:bili:related:{bvid}")
+                        maybe_record(item, f"archive:bili:related:{bvid}")
         except (httpx.HTTPError, ValueError) as exc:
             logging.warning("Bilibili related (%s) failed: %s", bvid, type(exc).__name__)
-        await asyncio.sleep(0.4)
+        await asyncio.sleep(0.35)
 
-    # 3. 7-day regional rankings for a few selected regions
-    for rid in (cfg.get("bilibili_rids") or [])[:4]:
+    # 2. 7-day regional rankings for breadth across all configured regions
+    for rid in (cfg.get("bilibili_rids") or [])[:6]:
         try:
             r = await client.get(
                 "https://api.bilibili.com/x/web-interface/ranking/region",
@@ -202,20 +226,30 @@ async def _fetch_archive_candidates(db, client: httpx.AsyncClient, cfg: dict) ->
             if payload.get("code") == 0 and isinstance(payload.get("data"), list):
                 for item in payload["data"]:
                     if isinstance(item, dict):
-                        _record_bili_item(found, item, f"archive:bili:d7:rid{rid}")
+                        maybe_record(item, f"archive:bili:d7:rid{rid}")
         except (httpx.HTTPError, ValueError) as exc:
             logging.warning("Bilibili d7 region rid=%s failed: %s", rid, type(exc).__name__)
-        await asyncio.sleep(0.35)
+        await asyncio.sleep(0.3)
 
-    # Prioritize timeless high-depth videos (favorite + coin + like engagement)
+    # 3. Official all-time classics as extra seeds (only included if within window or window=0)
+    try:
+        r = await client.get(
+            "https://api.bilibili.com/x/web-interface/popular/precious",
+            params={"page_size": 50, "page": 1},
+            headers=BILI_HEADERS,
+            timeout=15,
+        )
+        r.raise_for_status()
+        payload = r.json()
+        if payload.get("code") == 0:
+            for item in (payload.get("data") or {}).get("list") or []:
+                if isinstance(item, dict):
+                    maybe_record(item, "archive:bili:precious")
+    except (httpx.HTTPError, ValueError) as exc:
+        logging.warning("Bilibili precious failed: %s", type(exc).__name__)
+
     items = list(found.values())
-    items.sort(
-        key=lambda x: (
-            ((x["likes"] + x["favs"] * 2 + x["coins"] * 2) / max(1, x["views"])) * 10000
-            + min(x["views"], 2_000_000) / 100000
-        ),
-        reverse=True,
-    )
+    items.sort(key=_engagement_rank, reverse=True)
     return items
 
 
@@ -225,14 +259,14 @@ async def run_crawl_cycle(
     media_dir: Path,
     enrich_delay: float = 2.5,
 ) -> dict:
-    """Recent Crawler: lower view/like bar to capture fresh potential videos into shared raw_items."""
+    """Recent Crawler: captures broader fresh vertical videos with low view bar and soft like-rate ranking."""
     cfg = get_crawler_config(db)
     candidates = await _fetch_recent_candidates(client, cfg)
 
     min_views = int(cfg.get("min_views") or 1000)
     min_duration = int(cfg.get("min_duration") or 60)
-    min_like_rate = float(cfg.get("min_like_rate") or 0.015)
-    batch_limit = int(cfg.get("crawl_batch") or 12)
+    min_like_rate = float(cfg.get("min_like_rate") or 0.0)
+    batch_limit = int(cfg.get("crawl_batch") or 18)
 
     scanned = len(candidates)
     passed = 0
@@ -261,7 +295,7 @@ async def run_crawl_cycle(
         if added < batch_limit and enrich_delay > 0:
             await asyncio.sleep(enrich_delay)
 
-    summary = f"近期扫描 {scanned} 条 · 初筛通过 {passed} · 过滤 {filtered_out} · 已存在 {skipped_existing} · 新入库 {added} 条"
+    summary = f"近期扫描 {scanned} 条 · 通过 {passed} · 过滤 {filtered_out} · 已存在 {skipped_existing} · 新入库 {added} 条"
     save_crawler_config(db, {"last_crawl_at": now_iso(), "last_crawl_summary": summary})
     return {
         "mode": "recent",
@@ -280,50 +314,75 @@ async def run_archive_crawl_cycle(
     media_dir: Path,
     enrich_delay: float = 2.5,
 ) -> dict:
-    """Historical Archive Crawler: stricter bar (higher views/duration/like rate) for evergreen 2019-2026 classics."""
+    """Tiered Historical Backfill: fills high-bar classics first, then smoothly falls back to low-bar archive gems."""
     cfg = get_crawler_config(db)
     candidates = await _fetch_archive_candidates(db, client, cfg)
 
-    min_views = int(cfg.get("archive_min_views") or 50000)
+    high_views = int(cfg.get("archive_min_views") or 50000)
+    low_views = min(high_views, int(cfg.get("archive_low_min_views") or 5000))
     min_duration = int(cfg.get("archive_min_duration") or 120)
-    min_like_rate = float(cfg.get("archive_min_like_rate") or 0.03)
+    low_duration = max(60, min_duration - 30)
+    min_like_rate = float(cfg.get("archive_min_like_rate") or 0.0)
     batch_limit = int(cfg.get("archive_batch") or 10)
 
     scanned = len(candidates)
-    passed = 0
     skipped_existing = 0
+    high_pool: list[dict] = []
+    low_pool: list[dict] = []
     filtered_out = 0
-    added = 0
 
     for entry in candidates:
         if get_raw(db, entry["url"]):
             skipped_existing += 1
             continue
-        ok, _ = _passes_threshold(
-            entry, min_views=min_views, min_duration=min_duration, min_like_rate=min_like_rate
+        ok_high, _ = _passes_threshold(
+            entry, min_views=high_views, min_duration=min_duration, min_like_rate=min_like_rate
         )
-        if not ok:
+        if ok_high:
+            high_pool.append(entry)
+            continue
+        ok_low, _ = _passes_threshold(
+            entry, min_views=low_views, min_duration=low_duration, min_like_rate=min_like_rate
+        )
+        if ok_low:
+            low_pool.append(entry)
+        else:
             filtered_out += 1
-            continue
-        passed += 1
-        if added >= batch_limit:
-            continue
+
+    # Prioritize Tier 1 (high bar), then auto-fallback to Tier 2 (lower bar) to fill remaining batch quota.
+    selected = [(e, "high") for e in high_pool[:batch_limit]]
+    if len(selected) < batch_limit:
+        rem = batch_limit - len(selected)
+        selected.extend((e, "low") for e in low_pool[:rem])
+
+    added_high = 0
+    added_low = 0
+    for idx, (entry, tier) in enumerate(selected):
         item = await enrich_url(
-            db, client, entry["url"], media_dir, force=False, source=entry["source"]
+            db, client, entry["url"], media_dir, force=False, source=f"{entry['source']}:{tier}"
         )
         if item:
-            added += 1
-        if added < batch_limit and enrich_delay > 0:
+            if tier == "high":
+                added_high += 1
+            else:
+                added_low += 1
+        if idx + 1 < len(selected) and enrich_delay > 0:
             await asyncio.sleep(enrich_delay)
 
-    summary = f"历史扫描 {scanned} 条 · 高门槛通过 {passed} · 过滤 {filtered_out} · 已存在 {skipped_existing} · 新入库 {added} 条"
+    added = added_high + added_low
+    win = f"近{int(cfg.get('archive_days') or 0)}天" if int(cfg.get("archive_days") or 0) > 0 else "全历史"
+    summary = (
+        f"历史({win})扫描 {scanned} 条 · 已存在 {skipped_existing} · "
+        f"高档入库 {added_high} + 降档入库 {added_low}（共 {added} 条，过滤 {filtered_out}）"
+    )
     save_crawler_config(db, {"last_archive_at": now_iso(), "last_archive_summary": summary})
     return {
         "mode": "archive",
         "scanned": scanned,
-        "passed": passed,
-        "filtered_out": filtered_out,
         "skipped_existing": skipped_existing,
+        "filtered_out": filtered_out,
+        "added_high": added_high,
+        "added_low": added_low,
         "added": added,
         "summary": summary,
     }
@@ -467,7 +526,7 @@ async def recent_crawler_loop(
     on_new_items=None,
     enrich_delay: float = 2.5,
 ) -> None:
-    """Periodic Recent Crawler loop (default every 30 min, low threshold)."""
+    """Periodic Recent Crawler loop (default every 30 min, vertical regions + recent expansion)."""
     await asyncio.sleep(15)
     while True:
         cfg = get_crawler_config(db)
@@ -493,7 +552,7 @@ async def archive_crawler_loop(
     on_new_items=None,
     enrich_delay: float = 2.5,
 ) -> None:
-    """Independent Historical Archive Backfill loop (default every 10 min, stricter threshold)."""
+    """Independent Tiered Historical Backfill loop (default every 10 min, high bar -> low bar fallback)."""
     await asyncio.sleep(35)
     while True:
         cfg = get_crawler_config(db)
