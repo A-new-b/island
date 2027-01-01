@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from media import USER_AGENT, extract_videoshot_frames, normalize_url, save_image
-from storage import get_item, serialize_row, upsert_item
+from storage import get_raw, serialize_item, upsert_raw
 
 BVID_RE = re.compile(r"\b(BV[0-9A-Za-z]{10})\b")
 BILI_HEADERS = {
@@ -260,21 +260,9 @@ async def enrich_url(
     if not url:
         return None
 
-    existing = get_item(db, url)
+    existing = get_raw(db, url)
     if existing and existing["enriched_at"] and not force:
-        if llm_fn and not existing["ai_processed"]:
-            ai = await llm_fn(serialize_row(existing))
-            if ai:
-                upsert_item(db, {
-                    "url": url,
-                    "title": existing["title"],
-                    "summary": ai.get("reason") or existing["summary"],
-                    "topic": ai.get("topic") or existing["topic"],
-                    "style": ai.get("style") or existing["style"],
-                    "ai_processed": 1,
-                })
-                existing = get_item(db, url)
-        return serialize_row(existing)
+        return serialize_item(existing)
 
     bvid = extract_bvid(url)
     if bvid and "bilibili.com/video/" in url:
@@ -283,21 +271,21 @@ async def enrich_url(
         fetched = await fetch_webpage_meta(client, url, media_dir)
 
     if not fetched:
-        return serialize_row(existing) if existing else None
+        return serialize_item(existing) if existing else None
 
     fetched["source"] = source
     fetched["enriched_at"] = datetime.now(timezone.utc).isoformat()
+    fetched["review_status"] = "pending"
     if llm_fn:
         ai = await llm_fn(fetched)
         if ai:
             fetched["summary"] = ai.get("reason") or fetched.get("summary", "")
             fetched["topic"] = ai.get("topic") or fetched.get("topic", "")
             fetched["style"] = ai.get("style") or fetched.get("style", "")
-            fetched["ai_processed"] = 1
 
-    upsert_item(db, fetched)
-    row = get_item(db, url)
-    return serialize_row(row) if row else None
+    upsert_raw(db, fetched)
+    row = get_raw(db, url)
+    return serialize_item(row) if row else None
 
 
 async def enrich_batch(

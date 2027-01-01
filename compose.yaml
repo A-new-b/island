@@ -3,11 +3,10 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    user: "${ISLAND_UID:-1000}:${ISLAND_GID:-1000}"
     ports:
       - "${ISLAND_BIND:-127.0.0.1:8000}:8000"
     volumes:
-      - island-data:/data
+      - ./data:/data
     env_file: .env
     restart: unless-stopped
-volumes:
-  island-data:

@@ -13,7 +13,8 @@ local.properties
 **/build/
 .gradle/
 
-# Local environment and credentials
+# Local environment, runtime data and credentials
+data/
 .env
 .env.*
 !.env.example

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self' data: https:; style-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src 'none'; object-src 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>孤岛 Island · 采集与精筛控制台</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="admin.css?v=0.5.3">
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <div class="brand">
+      <img src="assets/logo.svg" alt="" width="34">
+      <div><b>孤岛控制台</b><span>采集阈值 · 双库管理 · Astra 精筛</span></div>
+    </div>
+    <div class="top-actions">
+      <span id="whoami" class="pill">未登录</span>
+      <a class="btn ghost" href="index.html">← 返回主站</a>
+      <button id="logoutBtn" class="btn ghost" hidden>退出</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="loginPanel" class="card login-card" hidden>
+    <h2>管理员登录</h2>
+    <p class="sub">仅管理员账号可调整采集阈值与触发精筛任务。</p>
+    <form id="loginForm">
+      <label>用户名<input name="username" value="admin" required autocomplete="username"></label>
+      <label>密码<input name="password" type="password" required autocomplete="current-password" placeholder="输入管理员密码"></label>
+      <p id="loginErr" class="err"></p>
+      <button class="btn primary" type="submit">登录控制台</button>
+    </form>
+  </section>
+
+  <div id="dashboard" hidden>
+    <section class="stats-grid">
+      <div class="stat"><small>库 1 · 原始候选库</small><b id="stRaw">-</b></div>
+      <div class="stat warn"><small>待 Astra 评审</small><b id="stPending">-</b></div>
+      <div class="stat ok"><small>库 2 · 精选推荐库</small><b id="stCurated">-</b></div>
+      <div class="stat mute"><small>已过滤淘汰</small><b id="stDropped">-</b></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h3>B 站定时采集与含金量初筛参数</h3>
+        <form id="cfgForm">
+          <div class="row-2">
+            <label class="check"><input type="checkbox" name="crawl_enabled">启用定时粗筛采集（仅按阈值过滤垃圾入共享库）</label>
+            <label class="check"><input type="checkbox" name="astra_vision">启用多模态看图精筛（2×2 视频内部关键帧拼图）</label>
+          </div>
+          <label class="check"><input type="checkbox" name="astra_enabled">采集后附带全局精筛（推荐关闭：出库时按个人偏好精筛）</label>
+          <div class="row-3">
+            <label>最低播放量<input type="number" name="min_views" min="0" step="100" required></label>
+            <label>最小时长（秒）<input type="number" name="min_duration" min="0" step="10" required></label>
+            <label>最低点赞率（%）<input type="number" name="min_like_rate_pct" min="0" max="50" step="0.1" required></label>
+          </div>
+          <div class="row-4">
+            <label>定时间隔（分钟）<input type="number" name="crawl_interval_min" min="5" max="1440" required></label>
+            <label>每轮采集上限<input type="number" name="crawl_batch" min="1" max="40" required></label>
+            <label>热门扫描页数<input type="number" name="popular_pages" min="0" max="8" required></label>
+            <label>Astra 通过分（1-10）<input type="number" name="astra_min_score" min="1" max="10" step="0.5" required></label>
+          </div>
+          <div class="field-group">
+            <span class="field-label">B 站采集分区（3 日榜）</span>
+            <div id="regionBoxes" class="region-grid"></div>
+          </div>
+          <div class="actions">
+            <button class="btn primary" type="submit">保存参数</button>
+            <button class="btn accent" type="button" id="crawlNowBtn">立即采一轮 B 站</button>
+            <span id="cfgMsg" class="msg"></span>
+          </div>
+        </form>
+        <p class="meta-log" id="crawlLog">尚未执行采集</p>
+      </div>
+
+      <div class="card">
+        <h3>Astra 整体精筛（模型提供方分离）</h3>
+        <p class="sub">可直接使用服务器默认方案，或临时指定自定义 API 地址与密钥运行精筛。</p>
+        <div class="mode-switch">
+          <label><input type="radio" name="llmMode" value="default" checked>使用默认方案</label>
+          <label><input type="radio" name="llmMode" value="custom">自定义 API + 密钥</label>
+        </div>
+        <div id="defaultLlmBox" class="info-box">加载默认模型配置中…</div>
+        <div id="customLlmBox" class="custom-box" hidden>
+          <label>API Base URL<input id="cBaseUrl" type="url" placeholder="https://api.openai.com/v1 或中转地址/v1"></label>
+          <label>API Key（仅本次请求使用，不写回服务器）<input id="cApiKey" type="password" autocomplete="off" placeholder="sk-..."></label>
+          <div class="row-3">
+            <label>模型名<input id="cModel" placeholder="如 gpt-6.3-astra / gpt-4o-mini"></label>
+            <label>协议
+              <select id="cStyle">
+                <option value="auto">auto</option>
+                <option value="responses">responses</option>
+                <option value="chat">chat</option>
+              </select>
+            </label>
+            <label>Reasoning
+              <select id="cEffort">
+                <option value="">默认</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="actions">
+          <label class="inline-num">本次评审条数<input id="curateLimit" type="number" min="1" max="30" value="12"></label>
+          <button class="btn primary" type="button" id="curateNowBtn">立即运行 Astra 精筛</button>
+          <span id="curateMsg" class="msg"></span>
+        </div>
+        <p class="meta-log" id="curateLog">尚未执行精筛</p>
+
+        <hr>
+        <h3>手动导入 BV 号 / 链接</h3>
+        <div class="ingest-row">
+          <input id="ingestInput" placeholder="输入 BV 号或链接，多个用逗号分隔（如 BV1ncLw6LEiD）">
+          <button class="btn accent" type="button" id="ingestBtn">导入并精筛</button>
+        </div>
+        <p id="ingestMsg" class="msg"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="table-head">
+        <h3>双库内容检视</h3>
+        <div class="tabs" id="statusTabs">
+          <button data-status="all" aria-pressed="true">全部原始库</button>
+          <button data-status="pending" aria-pressed="false">待评审</button>
+          <button data-status="approved" aria-pressed="false">已入精选库</button>
+          <button data-status="dropped" aria-pressed="false">已淘汰</button>
+        </div>
+        <button class="btn ghost" id="reloadListBtn" type="button">刷新列表</button>
+      </div>
+      <div id="itemList" class="item-list"></div>
+    </section>
+  </div>
+</main>
+
+<script src="admin.js?v=0.5.3"></script>
+</body>
+</html>

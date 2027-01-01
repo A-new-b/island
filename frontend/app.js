@@ -24,6 +24,7 @@ const all=()=>[...state.ai,...library.filter(x=>!state.ai.some(y=>y.url===x.url)
 function save(){
  try {localStorage.setItem('island-v1',JSON.stringify(state))}
  catch {notify('浏览器未允许保存，改动仅在本页有效')}
+ if(typeof syncCloudState==='function')syncCloudState()
 }
 function notify(msg,action){
  clearTimeout(timer)
@@ -99,18 +100,24 @@ function render(){
  if(current==='prefs'){prefs();return}
  const date=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}).replace('星期','　星期')
  const feed=getFeed()
+ const isAdmin=connection?.user?.role==='admin'||connection?.info?.role==='admin'
  const hero=isSaved?`<div class="heading"><h1>我的收藏</h1><p>随时回来，慢慢看。</p></div>`:
- `<section class="hero"><div class="date">${date}</div><h1>今日推荐</h1><p>世界自有它的节奏，<span>你也有你的。</span></p></section>`
+ `<section class="hero"><div class="date">${date}${connection?` · ${esc(status())}`:''}</div><h1>今日推荐</h1><p>世界自有它的节奏，<span>你也有你的。</span></p></section>`
  const body=isSaved?feed:feed.slice(0,12+offset)
  const remaining=feed.length-body.length
  const chips=['全部','视频','图文'].map(k=>`<button data-kind="${k}" aria-pressed="${kind===k}">${k==='全部'&&!isSaved?'推荐':k}</button>`)
- root.innerHTML=hero+`
+ const loginBanner=!connection&&!isSaved?`<div class="login-banner"><span>当前未登录，正在预览共享原始池。登录后可保存个人偏好，并由 Astra 按你的口味专属精筛。</span><button class="primary" data-do="settings">立即登录</button></div>`:''
+ root.innerHTML=hero+loginBanner+`
  <div class="bar">
   <div class="formats">${chips.join('')}</div>
-  <button class="sources" data-do="filter" aria-label="筛选来源"><span>${esc(source==='全部'?'全部来源':source)}</span>${icon('chevron-right',15)}</button>
+  <div class="bar-right">
+   ${!isSaved?`<button class="refresh-btn ${refreshing?'spinning':''}" data-do="refresh" ${refreshing?'disabled':''} aria-label="刷新推荐">${icon('refresh-cw',15)}<span>${refreshing?'Astra 精筛中…':(connection?'换一批 / 精筛':'刷新')}</span></button>`:''}
+   ${isAdmin?'<a class="admin-link" href="admin.html" title="管理后台">后台</a>':''}
+   <button class="sources" data-do="filter" aria-label="筛选来源"><span>${esc(source==='全部'?'全部来源':source)}</span>${icon('chevron-right',15)}</button>
+  </div>
  </div>
  ${body.length?`<div class="grid">${body.map(card).join('')}</div>
- <div class="end">${remaining?button('expand','再看 '+Math.min(12,remaining)+' 条',null,'soft'):isSaved?'已收藏 '+feed.length+' 条':(state.ai.length?'探索结果与岛上选集 · 主题配图':'岛上选集 · 主题配图')}</div>`:
+ <div class="end">${remaining?button('expand','再看 '+Math.min(12,remaining)+' 条',null,'soft'):isSaved?'已收藏 '+feed.length+' 条':(connection?'后端精选库 · '+esc(status()):(state.ai.length?'探索结果与岛上选集 · 主题配图':'岛上选集 · 登录后同步后端精选库'))}</div>`:
  isSaved&&!state.saved.length ?empty('还没有收藏','看到喜欢的内容，点开「…」就能收藏。','<a class="primary" href="#discover">去发现</a>'):
  empty('没有符合条件的内容','试试其他来源，或用 AI 探索寻找新内容。',button('reset','查看全部',null,'primary')+button('explore','AI 探索','sparkles'))}`
  layoutFeed()
@@ -124,8 +131,9 @@ function entry(label,desc,act,sym){
  return `<button class="entry" data-do="${act}">${icon(sym)}<span><b>${label}</b><small>${desc}</small></span>${icon('chevron-right',17)}</button>`
 }
 function prefs(){
+ const isAdmin=connection?.user?.role==='admin'||connection?.info?.role==='admin'
  root.innerHTML=`<section class="prefs">
- <div class="heading"><h1>我的偏好</h1><p>你决定看什么。打开一条内容，不会改变你的长期偏好。</p></div>
+ <div class="heading"><h1>我的偏好</h1><p>${connection?.user?`已登录 ${esc(connection.user.username)}，偏好与收藏自动同步到后端。`:'你决定看什么。登录后可把偏好同步到后端参与 Astra 精筛。'}</p></div>
  <form id="preferences" class="panel">
  <h3>我想多看 <small>选填</small></h3>
  <p class="note">不填也能直接看。点作品旁的心形，孤岛会在这台设备上多推荐类似内容。${learning().topics.size?'最近学到：'+esc([...learning().topics.keys()].slice(0,5).join('、'))+'。':''}</p>
@@ -135,10 +143,10 @@ function prefs(){
  <textarea name="wish" rows="3" maxlength="420" placeholder="比如，喜欢摄影实拍，不想看器材导购。">${esc(state.wish)}</textarea>
  <h3>希望少看</h3>
  <div id="avoid" class="chips"></div>
- <p class="note">话题会影响选集排序。具体描述和希望少看的内容用于下次 AI 探索。</p>
+ <p class="note">话题会影响选集排序。具体描述和希望少看的内容会同步给后端 Astra 精筛和下次探索。</p>
  <div class="formfoot"><button class="primary" type="submit">保存偏好</button><button type="submit" name="go">保存并探索</button></div>
  </form>
- <div class="panel">${entry('连接与设置','服务地址、凭据与返回方式','settings','settings')}${entry('反馈记录',`值得看 ${state.positive.length} 条 · 已隐藏 ${state.blocked.length} 条 · 已减少 ${state.less.length} 种表达`,'feedback','history')}</div></section>`
+ <div class="panel">${entry('从观看历史一键生成偏好画像','粘贴 B 站 / YouTube 历史页只读脚本结果，让 Astra 秒懂你','historyImport','sparkles')}${entry('账号与服务连接',connection?status():'登录账号同步云端偏好与精选库','settings','user-round')}${isAdmin?'<a class="entry" href="admin.html">'+icon('shield-check')+'<span><b>管理后台</b><small>调整 B 站采集阈值、手动采集与 Astra 精筛</small></span>'+icon('chevron-right',17)+'</a>':''}${entry('反馈记录',`值得看 ${state.positive.length} 条 · 已隐藏 ${state.blocked.length} 条 · 已减少 ${state.less.length} 种表达`,'feedback','history')}</div></section>`
  const chosen=new Set(state.interests),avoid=new Set(state.avoid)
  const list=new Set(chosen)
  function chips(el,options,set){
@@ -231,7 +239,7 @@ function navigate(){
 }
 window.addEventListener('hashchange',navigate)
 $('[data-do=search]').innerHTML=icon('search',21)
-$('[data-do=settings]').innerHTML=icon('settings',21)
+updateAccountBtn()
 $('[data-do=explore]').innerHTML=icon('sparkles',17)+'AI 探索'
 modal.addEventListener('click',e=>{
  const r=modal.getBoundingClientRect()
@@ -252,9 +260,11 @@ document.addEventListener('click',e=>{
  }
  switch(b.dataset.do){
   case 'close':modal.close();break
+  case 'refresh':refreshFeed(true);break
   case 'search':search();break
   case 'filter':filter();break
   case 'settings':settings();break
+  case 'historyImport':openHistoryImport();break
   case 'explore':explore();break
   case 'websearch':explore(keyword);break
   case 'reset':modal.close();reset();render();break
@@ -314,3 +324,4 @@ document.addEventListener('click',e=>{
 })
 render()
 restorePosition()
+restoreSession()

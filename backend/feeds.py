@@ -12,7 +12,7 @@ from defusedxml import ElementTree as ET
 
 from enrich import canonical_url, enrich_url, extract_bvid
 from media import normalize_url, save_image
-from storage import get_item, upsert_item
+from storage import get_raw, upsert_raw
 
 
 def clean(value: str | None) -> str:
@@ -110,14 +110,14 @@ async def refresh(
         bili_to_enrich: list[str] = []
         for entry in entries:
             cover_remote = entry.pop("cover_remote", "")
-            existing = get_item(db, entry["url"])
+            existing = get_raw(db, entry["url"])
             if media_dir and cover_remote and (not existing or not existing["cover"]):
                 host = (urlsplit(entry["url"]).hostname or "feed").split(".")[-2] if "." in (urlsplit(entry["url"]).hostname or "") else "feed"
                 entry["cover"] = await save_image(
                     client, cover_remote, media_dir, f"rss_{host}",
                     referer=entry["url"], max_width=720,
                 )
-            upsert_item(db, entry)
+            upsert_raw(db, entry)
             if extract_bvid(entry["url"]) and (not existing or not existing["enriched_at"]):
                 bili_to_enrich.append(entry["url"])
 

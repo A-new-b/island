@@ -1,4 +1,5 @@
 """Local media downloading, WebP compression, and Bilibili videoshot cropping."""
+import base64
 import hashlib
 import io
 import logging
@@ -6,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from PIL import Image, ImageStat
+from PIL import Image, ImageOps, ImageStat
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -187,3 +188,51 @@ async def extract_videoshot_frames(
                 img.close()
 
     return saved
+
+
+def build_contact_sheet_b64(
+    media_dir: Path,
+    image_paths: list[str] | None = None,
+    cover_path: str = "",
+) -> str:
+    """Stitch up to 4 local video frames into a compact 640x360 2x2 WebP data URI for multimodal LLM."""
+    candidates: list[Path] = []
+    for rel in (image_paths or [])[:4]:
+        name = Path(str(rel)).name
+        if name:
+            p = media_dir / name
+            if p.is_file() and p.stat().st_size > 0:
+                candidates.append(p)
+    if not candidates and cover_path:
+        name = Path(str(cover_path)).name
+        if name:
+            p = media_dir / name
+            if p.is_file() and p.stat().st_size > 0:
+                candidates.append(p)
+    if not candidates:
+        return ""
+
+    try:
+        if len(candidates) == 1:
+            with Image.open(candidates[0]) as im:
+                rgb = im.convert("RGB")
+                if rgb.width > 480:
+                    h = max(1, int(rgb.height * (480 / rgb.width)))
+                    rgb = rgb.resize((480, h), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                rgb.save(buf, format="WEBP", quality=72, method=4)
+                return "data:image/webp;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        tile_w, tile_h = 320, 180
+        canvas = Image.new("RGB", (tile_w * 2, tile_h * 2), (20, 26, 32))
+        positions = [(0, 0), (tile_w, 0), (0, tile_h), (tile_w, tile_h)]
+        for idx, path in enumerate(candidates[:4]):
+            with Image.open(path) as im:
+                fitted = ImageOps.fit(im.convert("RGB"), (tile_w, tile_h), method=Image.Resampling.LANCZOS)
+                canvas.paste(fitted, positions[idx])
+        buf = io.BytesIO()
+        canvas.save(buf, format="WEBP", quality=72, method=4)
+        return "data:image/webp;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception as exc:
+        logging.warning("Contact sheet build failed: %s", type(exc).__name__)
+        return ""

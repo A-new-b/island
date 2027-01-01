@@ -1,131 +1,110 @@
-# 孤岛 Island · 后端采集、素材补全与 LLM 架构方案
+# 孤岛 Island · 后端采集、双库精筛与账号同步架构（v0.5）
 
 [返回构建与自托管指南](development.md) · [返回需求文档](requirements.md)
 
-本文档说明自托管后端的内容获取、B 站简介与多图素材补全、本地媒体缓存，以及 OpenAI 兼容 LLM 接入的整体流程与设计取舍。
+本文档说明孤岛自托管后端的完整工作流：**高播放量定时采集 + 联网粗筛入原始库 → `gpt-6.3-astra (low)` 整体精筛入精选库 → 账号登录与偏好同步 → 刷新轮换**。
 
-## 1. 为什么采用“三层解耦”架构
-
-孤岛的核心体验是：**在孤岛看清内容再决定，跳回原 App 消费，看完回到孤岛**。
-
-如果只依赖单一联网搜索接口（如阿里云百炼 `enable_search`）：
-- 搜索索引通常只提供 `title`、`url` 和极短摘要，**无法稳定获取视频完整简介、真实封面图或内容预览帧**；
-- 强绑定单一模型服务商，无法自由切换 GPT、DeepSeek 或本地模型。
-
-而如果从零编写全站通用爬虫（高频扫描知乎/B 站搜索页）：
-- 单机 IP 极易触发风控与验证码，长期维护成本远高于产品收益。
-
-因此后端采用 **发现层 → 轻量素材补全层 → LLM 加工层** 三层解耦设计：
+## 1. 整体架构（双库 + 精筛解耦）
 
 ```mermaid
 flowchart TD
-    subgraph S1["① 发现层（拿到候选链接 / BV 号）"]
-        A1["RSS / Atom 订阅源（含 RSSHub）"]
-        A2["种子列表 / 管理接口导入（ISLAND_SEEDS / POST /v1/ingest）"]
-        A3["按需联网探索（OpenAI web_search / 百炼搜索）"]
+    subgraph S1["① 定时采集与粗筛入口"]
+        A1["每 30 分钟高播爬虫：B 站热门高播放视频（>= 最低播放阈值）"]
+        A2["RSS / Atom 订阅源（少数派、阮一峰博客、RSSHub 等）"]
+        A3["联网搜索粗筛（百炼 / OpenAI web_search 搜回结果全量留存）"]
+        A4["种子 / 手动导入（ISLAND_SEEDS / POST /v1/ingest）"]
     end
 
-    subgraph S2["② 轻量素材补全层（低频串行 + 永久缓存）"]
-        B1["B 站视频：公开 view 接口拉完整简介、UP 主、时长、封面"]
-        B2["B 站视频：videoshot 雪碧图接口裁出 3~4 张关键帧（无需下视频）"]
-        B3["图文 / 博客：提取 og:image、正文摘要与代表配图"]
-        B4["Pillow 压缩转存 WebP 至 /data/media（同源输出，避开防盗链 403）"]
+    subgraph S2["② 轻量素材补全与本地媒体缓存"]
+        B1["补全完整简介、UP 主、时长、播放/点赞/收藏等 extra 统计"]
+        B2["B 站 videoshot 雪碧图裁出 4 张预览帧（无需下载视频）"]
+        B3["Pillow 压成 WebP 存入 ./data/media（同源输出，避开防盗链）"]
     end
 
-    subgraph S3["③ LLM 离线加工层（OpenAI 兼容接口）"]
-        C1["读取标题 + 完整简介 + UP 主，生成克制的中文导语、话题与风格标签"]
-        C2["未配置 Key 或接口异常时自动降级为清洗后的原站简介"]
+    subgraph DB1["库 1：原始候选库（raw_items）"]
+        R1["保留所有抓取与搜索到的候选内容（pending / approved / dropped）"]
     end
 
-    S1 --> S2 --> S3 --> DB["SQLite 内容库（items + usage）"]
-    DB --> API["FastAPI：/v1/items · /v1/search · /v1/discover · /media/*"]
-    API --> UI["Web / Android / 桌面端瀑布流与详情预览"]
+    subgraph S3["③ Astra 精筛过滤层（gpt-6.3-astra · low）"]
+        C1["结合标题、完整简介、互动比与用户云端偏好（想看 / 避开）整体把关"]
+        C2["判定 keep / drop、打 1-10 质量分、生成话题/风格/中文导语"]
+    end
+
+    subgraph DB2["库 2：精选推荐库（curated_items）"]
+        K1["仅存放通过 Astra 精筛的高质量内容（附质量分与推荐理由）"]
+    end
+
+    subgraph AUTH["④ 账号体系与刷新分发"]
+        U1["注册 / 登录（scrypt 密码哈希 + 多端 Session）"]
+        U2["云端偏好同步（关注话题、想看、少看、收藏、值得看、已看记录）"]
+        U3["GET /v1/feed?refresh=1：优先未看高分精选，每次刷新轮换新内容"]
+    end
+
+    S1 --> S2 --> DB1 --> S3 --> DB2 --> U3
+    U2 -.提供偏好与避开规则.-> S3
+    U1 --> U2 --> U3
 ```
 
-## 2. 各层职责与风控边界
+## 2. 两套库的设计与职责
 
-### ① 发现层（Discovery）
-- **订阅源（`ISLAND_FEEDS`）**：支持少数派、阮一峰博客、YouTube 频道官方 Atom Feed，以及自建 RSSHub 转换的 B 站 UP 主/分区订阅。
-- **种子与手动入库（`ISLAND_SEEDS` / `POST /v1/ingest`）**：可直接输入 `BV` 号、B 站视频链接或图文链接，按需入库。
-- **按需联网搜索（可选）**：当用户在前端勾选「同时联网搜索」时触发，搜出新的 B 站视频链接后会在后台低频补齐简介与预览图。
+所有数据存储在宿主机共享目录 `./data/`（Docker 通过 `./data:/data` 挂载，本机与容器完全共享同一个 `island.db` 和 `media/`）：
 
-### ② 轻量素材补全层（Enrichment & Media Cache）
-只针对已选中的少量候选链接做单条元数据补全，不扫描平台全站搜索页：
-1. **B 站视频（`backend/enrich.py`）**
-   - 元数据：请求 `https://api.bilibili.com/x/web-interface/view?bvid=<BV>`，获取标题、完整简介（`desc`）、UP 主、时长、分区与封面图地址；接口异常时回退解析页面 `og:*` 元标签。
-   - 预览关键帧：请求 `https://api.bilibili.com/x/player/videoshot?bvid=<BV>&index=1`，下载进度条预览雪碧图（几十 KB），按时间均匀避开片头片尾（约 15%、38%、62%、85%）裁出最多 **4 张** 预览帧，无需下载视频流或调用 ffmpeg。
-2. **图文与文章页面**
-   - 请求目标网页（限 2 MB），提取 `og:title`、`og:description`、`og:image` 及正文前几张代表图。
-3. **本地媒体缓存（`backend/media.py`）**
-   - 带规范 `User-Agent` 与 `Referer` 下载图片，使用 Pillow 等比缩放（封面最大宽 720px，预览帧最大宽 480px）并转为 WebP 保存到 `ISLAND_MEDIA_DIR`（Docker 中持久化在 `/data/media`）。
-   - 由后端 `/media/<filename>` 同源提供给前端，彻底规避外链图床防盗链（403）和第三方追踪。
-4. **礼貌抓取与降级原则**
-   - 单进程串行补全，批量入库每条之间间隔 `ISLAND_ENRICH_DELAY` 秒（默认 `2.5` 秒）。
-   - 同一 URL 补全成功后永久写入 SQLite，不再重复抓取（除非显式传 `force=true`）。
-   - 任意步骤失败均逐级降级：**完整多图 → 仅封面 → 仅文字 + 前端主题配图**，不影响主服务可用性。
+1. **库 1：`raw_items`（原始候选库）**
+   - 所有渠道拿到的候选都会先落入 `raw_items` 永久留存（包含定时高播爬虫、RSS、百炼/GPT 联网搜索结果、手动导入）：
+   - 记录状态 `review_status`：`pending`（待 Astra 评审）、`approved`（已通过进精选库）、`dropped`（已被 Astra 淘汰，记录 `reject_reason` 便于追溯且不再重复抓/评审）。
+   - 保存完整 `description`、`cover`、`images`（4 张预览帧）、`author`、`duration`、`extra`（B 站 `bvid`/`aid`/`stat` 互动数据/`pages` 分 P 等）。
+2. **库 2：`curated_items`（精选推荐库）**
+   - 仅收录通过 `gpt-6.3-astra (low)` 整体过滤的作品；
+   - 包含 `quality_score`（1–10 质量分）、精炼 `topic`、`style`、`reason`（克制真实的中文推荐导语）、`curated_at`（入精选库时间）；
+   - 前端默认只从精选库取内容展示，用户也可以在状态栏看到两套库的实时数量（如“精选 28 条 · 原始候选 64 条 · 已过滤 21 条”）。
 
-### ③ LLM 加工与检索层（`backend/search.py`）
-统一采用 **OpenAI 兼容协议**，兼顾 GPT、第三方中转、DeepSeek、本地 Ollama 以及原有的阿里云百炼：
-- **离线入库加工（`POST {LLM_BASE_URL}/chat/completions`）**
-  - 仅在新内容入库时调用一次，根据「标题 + 完整简介 + UP 主 + 原分区」输出结构化 JSON：`topic`（短话题）、`style`（内容形式）、`reason`（一句话克制导语）。
-  - 用户刷瀑布流与搜索本地库时 **0 次模型调用、毫秒级响应**。
-- **在线联网搜索（可选）**
-  - `LLM_WEB_SEARCH=openai`（或 `auto` 且使用 OpenAI 官方地址）：调用 OpenAI Responses API（`/responses` + `web_search_preview`）在指定站点内检索。
-  - `LLM_WEB_SEARCH=dashscope`（或仅配置 `DASHSCOPE_API_KEY`）：继续兼容阿里云百炼北京地域 `qwen-flash` 联网搜索。
-  - 所有联网返回链接均经过白名单域名校验，避免模型编造链接。
+## 3. 入库粗筛 + 出库多模态 Astra 精筛 + 观看历史冷启动
 
-## 3. SQLite 数据结构
+- **入库阶段（低成本粗筛，零模型消耗）**：
+  - 定时采集（默认每 30 分钟，参数可在 `/admin.html` 控制台实时调整）：拉取 B 站全站热门 + 勾选分区 3 日榜，按 **最低播放量（默认 `1000`）、最小时长（`60s`）、最低点赞率（`1.5%`）** 先干掉垃圾视频；
+  - 合格作品由轻量补全器抓取完整简介、封面图、**4 张 `videoshot` 视频内部关键帧**与 `extra.stat`（播放/点赞/投币/收藏/分 P），全部写入共享原始库 `raw_items`（不误杀其他用户可能喜欢的内容）。
+- **出库阶段（按登录用户独立多模态 Astra 精筛）**：
+  - 用户登录后点「换一批 / 精筛」（`GET /v1/feed?refresh=1`），后端从共享 `raw_items` 中取出该用户尚未评审的新候选，由 `backend/media.py` 将每条视频的 4 张内部关键帧拼成 **1 张 `640×360` 的 2×2 WebP 拼图**（约 25 KB），连同标题、完整简介、互动数据与该用户云端偏好一起发给 **`gpt-6.3-astra (low)`**；
+  - Astra 同时看画面与文字，识别封面党/纯口播带货/廉价混剪，将高分推荐写入该用户独立的 `user_curated` 表；控制台 `/admin.html` 支持随时切换「多模态看图精筛」开关，以及分离选择「服务器默认方案」或「自定义 API + 密钥」。
+- **观看历史一键冷启动画像（`POST /v1/profile/analyze`）**：
+  - 前端「我的偏好 → 从观看历史一键生成偏好画像」提供透明的**纯只读控制台 JS**（仅读 B 站/YouTube 历史页已渲染的视频标题与 UP 主/频道名，绝不读取 Cookie 或凭据）；
+  - 用户粘贴导出的 JSON（或纯标题列表）回来后，由 Astra 生成结构化的 `summary`、`interests`、`wish`、`avoid` 与高频创作者，一键同步写入云端偏好。
 
-表 `items`（自动兼容并平滑迁移旧版表结构）：
+## 4. 账号登录、偏好同步与刷新机制
 
-| 字段 | 类型 | 说明 |
+- **轻量账号体系**：
+  - `users`（`id`, `username`, `password_hash`, `created_at`）：采用 Python 标准库 `hashlib.scrypt` 加随机盐哈希存储密码；
+  - `sessions`（`token`, `user_id`, `created_at`, `last_used_at`）：登录后签发高熵随机令牌，刷新页面自动保持登录状态，支持多端同时登录与退出注销；
+  - `user_state`（`user_id`, `state_json`, `updated_at`）：云端持久化 `interests`、`wish`、`avoid`、`less`、`saved`、`positive`、`blocked`、`seen`（已看记录），跨设备同步，且为 Astra 过滤提供真实的个性化偏好依据；
+  - 保留原有 `ISLAND_TOKENS` 管理员静态令牌鉴权以兼容脚本与自动化调用。
+- **显式刷新与轮换（`GET /v1/feed`）**：
+  - 页面加载自动同步精选库，不再退回 15 条静态演示数据；
+  - 点击顶部 **「刷新 / 换一批」** 时传递 `refresh=1`，后端结合用户 `seen` 记录优先推出最新入库和未看过的 Astra 高分作品，并对候选做可控轮换，同时返回两套库统计与刷新时间戳。
+
+## 5. 主要 API 端点
+
+- `GET /health`：健康检查与服务版本。
+- `POST /v1/auth/register` / `POST /v1/auth/login` / `POST /v1/auth/logout` / `GET /v1/auth/me`：账号注册、登录、注销与会话校验。
+- `GET /v1/user/state` / `PUT /v1/user/state`：拉取与保存用户云端偏好、收藏、反馈及已看记录。
+- `GET /v1/capabilities`：服务能力、双库统计（`raw_count` / `curated_count` / `dropped_count` / `pending_count`）与额度。
+- `GET /v1/feed?refresh=0|1&limit=24`：获取精选推荐流（支持换一批轮换与刷新状态）。
+- `POST /v1/crawl`：手动触发一次高播爬虫 + Astra 精筛（不等待 30 分钟定时）。
+- `POST /v1/search` / `POST /v1/discover`：本地精选库检索 + 可选联网搜索（搜索结果全量落入 `raw_items` 并异步补图精筛）。
+- `POST /v1/ingest`：手动批量导入指定 BV 号或文章链接，补图并经 Astra 精筛入库。
+- `GET /media/{filename}`：本地 WebP 封面与预览帧静态资源。
+
+## 6. 关键环境变量
+
+| 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `url` | `TEXT PRIMARY KEY` | 规范化原站链接（B 站统一为 `https://www.bilibili.com/video/BV.../`） |
-| `title` | `TEXT` | 作品标题 |
-| `summary` | `TEXT` | 卡片展示的简短导语 / AI 推荐理由 |
-| `description` | `TEXT` | 原站完整简介或文章摘录 |
-| `published` | `TEXT` | ISO 8601 发布时间 |
-| `source` | `TEXT` | 所属订阅源或导入来源标记（`seed` / `ingest` / `web` / feed URL） |
-| `origin` | `TEXT` | 来源类型（`bilibili` / `rss` / `web`） |
-| `topic` | `TEXT` | 话题标签 |
-| `style` | `TEXT` | 内容形式标签（如实拍记录、操作教程、订阅文章） |
-| `author` | `TEXT` | 作者 / UP 主 |
-| `duration` | `INTEGER` | 视频时长（秒，图文为 0） |
-| `cover` | `TEXT` | 本地缓存封面路径（如 `/media/xxx_cover.webp`） |
-| `images` | `TEXT` | JSON 数组，本地缓存的多张预览图路径 |
-| `enriched_at` | `TEXT` | 完成素材补全的时间（为空表示尚未补全） |
-| `ai_processed` | `INTEGER` | 是否已完成 LLM 导语加工（`0` / `1`） |
-| `extra` | `TEXT` | JSON 扩展字段，保留各平台异构元数据（如 B 站 `bvid`/`aid`/`mid`/`stat` 互动数据/`pages` 分 P/`dynamic`） |
-
-> 存储选型说明：图片实体统一落盘在 `/data/media/` 而非入库；半结构化异构元数据放入 SQLite 的 `extra` JSON 列，兼顾零运维成本与文档灵活性。所有数据读写均收口在 `backend/storage.py`，未来如需多机并发写或大规模向量检索，可平滑替换为 PostgreSQL（`JSONB` + `pgvector`）或 MongoDB。
-
-## 4. 新增与扩展 API
-
-除原有 `/health`、`/v1/capabilities`、`/v1/usage`、`/v1/search`、`/v1/discover` 外：
-
-- **`GET /v1/items?limit=48`**（需 Bearer 令牌）
-  - 返回后端 SQLite 中已沉淀的最新作品列表（含 `cover`、`images`、`description`、`author`、`duration`），前端连接服务后可直接加载真实封面与简介。
-- **`POST /v1/ingest`**（需 Bearer 令牌）
-  - 请求体：`{"urls": ["BV1ncLw6LEiD", "https://www.bilibili.com/video/BV1aL41187Ah/"], "enrich_ai": true, "force": false}`
-  - 串行低频抓取简介、封面与预览帧，调用 LLM 生成导语并落库，返回本次入库结果。
-- **`GET /media/{filename}`**（静态资源）
-  - 提供本地缓存的 WebP 封面与预览帧。
-
-## 5. 环境变量一览
-
-| 变量 | 必填 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `ISLAND_TOKENS` | 是 | 无 | 客户端访问令牌，逗号分隔 |
-| `ISLAND_FEEDS` | 否 | `https://sspai.com/feed` | RSS/Atom 订阅列表，逗号分隔 |
-| `ISLAND_SEEDS` | 否 | 空 | 启动后自动低频补全入库的初始 BV 号或链接，逗号分隔 |
-| `ISLAND_DB` | 否 | `island.db`（Docker 为 `/data/island.db`） | SQLite 数据库路径 |
-| `ISLAND_MEDIA_DIR` | 否 | `media`（Docker 为 `/data/media`） | 本地图片缓存目录 |
-| `ISLAND_INTERVAL` | 否 | `3600` | RSS 定时刷新间隔（秒，最低 900） |
-| `ISLAND_ENRICH_DELAY` | 否 | `2.5` | 批量补全单条链接间的礼貌间隔（秒） |
-| `ISLAND_DAILY_LIMIT` | 否 | `30` | 每个令牌每日 UTC 联网搜索次数上限 |
-| `LLM_API_KEY` | 否 | 空 | OpenAI / GPT 或兼容接口 API Key（也兼容读取 `OPENAI_API_KEY`） |
-| `LLM_BASE_URL` | 否 | `https://api.openai.com/v1` | OpenAI 兼容接口地址（可填中转站、DeepSeek、Ollama 等） |
-| `LLM_MODEL` | 否 | `gpt-4o-mini` | 加工与搜索所使用的模型名 |
-| `LLM_WEB_SEARCH` | 否 | `auto` | 联网搜索模式：`auto` / `openai` / `dashscope` / `off` |
-| `DASHSCOPE_API_KEY` | 否 | 空 | 可选，阿里云百炼北京地域 Key（向后兼容） |
-| `ISLAND_ORIGINS` | 否 | `http://localhost:4173,http://127.0.0.1:4173` | 独立部署 Web 前端允许的跨域来源 |
+| `ISLAND_TOKENS` | 必填（或用账号登录） | 管理员静态访问令牌，逗号分隔 |
+| `ISLAND_ALLOW_REGISTER` | `true` | 是否开放新账号注册（首个账号注册完成后可改为 `false` 锁死公网注册） |
+| `ISLAND_INVITE_CODE` | 空 | 可选，若设置则注册时需填写邀请码 |
+| `ISLAND_CRAWL_INTERVAL` | `1800` | 高播放量爬虫定时周期（秒，默认 30 分钟） |
+| `ISLAND_CRAWL_BATCH` | `8` | 每轮高播爬虫最多新抓取视频条数 |
+| `ISLAND_MIN_VIEWS` | `50000` | 高播放量爬取门槛（默认 5 万播放） |
+| `ISLAND_ENRICH_DELAY` | `2.5` | 单条详情补全间隔（秒） |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` / `LLM_REASONING_EFFORT` | — | Astra 精筛模型配置（如 `gpt-6.3-astra` + `low`） |
+| `LLM_API_STYLE` | `auto` | `responses` / `chat` / `auto` |
+| `LLM_WEB_SEARCH` | `auto` | 联网搜索来源：`dashscope` / `openai` / `auto` / `off`（若填了百炼 Key 且设 `dashscope`，则百炼粗搜 + Astra 精筛） |
+| `DASHSCOPE_API_KEY` | 空 | 可选，阿里云百炼北京地域 Key（用于粗筛联网搜索） |
