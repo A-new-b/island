@@ -557,6 +557,7 @@ def save_user_state(db: sqlite3.Connection, user_id: int, patch: dict) -> dict:
 
 
 DEFAULT_CRAWLER_CONFIG = {
+    # Recent crawler (lower threshold to catch fresh niche gems)
     "crawl_enabled": True,
     "crawl_interval_min": 30,
     "crawl_batch": 12,
@@ -565,11 +566,21 @@ DEFAULT_CRAWLER_CONFIG = {
     "min_like_rate": 0.015,
     "popular_pages": 2,
     "bilibili_rids": [36, 188, 160, 95, 161, 231, 212, 181],
+    # Historical / evergreen archive crawler (stricter threshold, faster backfill)
+    "archive_enabled": True,
+    "archive_interval_min": 10,
+    "archive_batch": 10,
+    "archive_min_views": 50000,
+    "archive_min_duration": 120,
+    "archive_min_like_rate": 0.03,
+    # Astra curation settings
     "astra_enabled": False,
     "astra_vision": True,
     "astra_min_score": 6.0,
     "last_crawl_at": "",
     "last_crawl_summary": "",
+    "last_archive_at": "",
+    "last_archive_summary": "",
     "last_curate_at": "",
     "last_curate_summary": "",
 }
@@ -590,24 +601,27 @@ def get_crawler_config(db: sqlite3.Connection) -> dict:
 
 def save_crawler_config(db: sqlite3.Connection, patch: dict) -> dict:
     cfg = get_crawler_config(db)
-    if "crawl_enabled" in patch:
-        cfg["crawl_enabled"] = bool(patch["crawl_enabled"])
-    if "astra_enabled" in patch:
-        cfg["astra_enabled"] = bool(patch["astra_enabled"])
-    if "astra_vision" in patch:
-        cfg["astra_vision"] = bool(patch["astra_vision"])
-    if "crawl_interval_min" in patch:
-        cfg["crawl_interval_min"] = max(5, min(1440, int(patch["crawl_interval_min"])))
-    if "crawl_batch" in patch:
-        cfg["crawl_batch"] = max(1, min(40, int(patch["crawl_batch"])))
-    if "min_views" in patch:
-        cfg["min_views"] = max(0, min(10_000_000, int(patch["min_views"])))
-    if "min_duration" in patch:
-        cfg["min_duration"] = max(0, min(7200, int(patch["min_duration"])))
+    for bkey in ("crawl_enabled", "archive_enabled", "astra_enabled", "astra_vision"):
+        if bkey in patch:
+            cfg[bkey] = bool(patch[bkey])
+    int_bounds = {
+        "crawl_interval_min": (5, 1440),
+        "crawl_batch": (1, 40),
+        "min_views": (0, 10_000_000),
+        "min_duration": (0, 7200),
+        "popular_pages": (0, 8),
+        "archive_interval_min": (3, 1440),
+        "archive_batch": (1, 40),
+        "archive_min_views": (0, 50_000_000),
+        "archive_min_duration": (0, 7200),
+    }
+    for ikey, (lo, hi) in int_bounds.items():
+        if ikey in patch:
+            cfg[ikey] = max(lo, min(hi, int(patch[ikey])))
     if "min_like_rate" in patch:
         cfg["min_like_rate"] = max(0.0, min(0.5, float(patch["min_like_rate"])))
-    if "popular_pages" in patch:
-        cfg["popular_pages"] = max(0, min(8, int(patch["popular_pages"])))
+    if "archive_min_like_rate" in patch:
+        cfg["archive_min_like_rate"] = max(0.0, min(0.5, float(patch["archive_min_like_rate"])))
     if "astra_min_score" in patch:
         cfg["astra_min_score"] = max(1.0, min(10.0, float(patch["astra_min_score"])))
     if "bilibili_rids" in patch and isinstance(patch["bilibili_rids"], list):
@@ -620,7 +634,11 @@ def save_crawler_config(db: sqlite3.Connection, patch: dict) -> dict:
             except (ValueError, TypeError):
                 pass
         cfg["bilibili_rids"] = rids[:20]
-    for status_key in ("last_crawl_at", "last_crawl_summary", "last_curate_at", "last_curate_summary"):
+    for status_key in (
+        "last_crawl_at", "last_crawl_summary",
+        "last_archive_at", "last_archive_summary",
+        "last_curate_at", "last_curate_summary",
+    ):
         if status_key in patch:
             cfg[status_key] = str(patch[status_key] or "")[:300]
 
@@ -632,19 +650,122 @@ def save_crawler_config(db: sqlite3.Connection, patch: dict) -> dict:
     return cfg
 
 
-def list_unreviewed_for_user(db: sqlite3.Connection, user_id: int, limit: int = 12) -> list[dict]:
-    """Fetch shared raw_items not yet evaluated by Astra for this specific user."""
+def list_unreviewed_for_user(db: sqlite3.Connection, user_id: int, limit: int = 8) -> list[dict]:
+    """1ms local recall pre-ranker: pick the Top-K highest-potential unreviewed raw_items for this user."""
     rows = db.execute(
         """
         SELECT r.* FROM raw_items r
         LEFT JOIN user_curated uc ON uc.url = r.url AND uc.user_id = ?
         WHERE r.review_status != 'dropped' AND uc.url IS NULL
         ORDER BY CASE WHEN r.cover != '' THEN 0 ELSE 1 END, r.created_at DESC
+        LIMIT 160
+        """,
+        (user_id,),
+    ).fetchall()
+    if not rows:
+        return []
+
+    prefs = get_user_state(db, user_id)
+    interests = [t.lower() for t in (prefs.get("interests") or []) if t]
+    avoid = [a.lower() for a in (prefs.get("avoid") or []) if a]
+    blocked = set(prefs.get("blocked") or [])
+    positive_urls = set(prefs.get("positive") or [])
+
+    # Learn liked topics from user's positive items in DB
+    liked_topics: set[str] = set()
+    if positive_urls:
+        for pr in db.execute(
+            "SELECT topic FROM raw_items WHERE url IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(positive_urls)),),
+        ):
+            if pr["topic"]:
+                liked_topics.add(pr["topic"].lower())
+
+    scored: list[tuple[float, dict]] = []
+    for r in rows:
+        item = serialize_item(r)
+        if item["url"] in blocked:
+            continue
+        title_low = item["title"].lower()
+        hay = (title_low + " " + item["description"].lower() + " " + item["topic"].lower() + " " + item["author"].lower())
+
+        # Hard penalty for explicit avoid words in title
+        score = 0.0
+        if any(w in title_low for w in avoid):
+            score -= 15.0
+
+        # Interest & liked-topic matching
+        for tag in interests:
+            if tag in hay:
+                score += 4.5
+        if item["topic"].lower() in liked_topics:
+            score += 2.5
+
+        # Bilibili engagement quality signals (favorite + coin ratio is a strong signal for depth)
+        stat = (item.get("extra") or {}).get("stat") or {}
+        views = max(1, int(stat.get("view") or 0))
+        likes = int(stat.get("like") or 0)
+        favs = int(stat.get("favorite") or 0)
+        coins = int(stat.get("coin") or 0)
+        if stat.get("view"):
+            like_rate = likes / views
+            depth_rate = (favs + coins) / views
+            score += min(3.0, like_rate * 40.0)
+            score += min(4.5, depth_rate * 75.0)
+
+        if item["cover"]:
+            score += 1.0
+        if item["images"]:
+            score += 0.8
+        # Small exploration jitter to prevent tunnel vision
+        score += random.uniform(0.0, 1.4)
+        scored.append((score, item))
+
+    scored.sort(key=lambda pair: -pair[0])
+    return [it for _, it in scored[:max(1, min(int(limit), 20))]]
+
+
+def count_unseen_user_curated(
+    db: sqlite3.Connection,
+    user_id: int,
+    seen_urls: list[str] | None = None,
+    blocked_urls: list[str] | None = None,
+) -> int:
+    seen = set(seen_urls or [])
+    blocked = set(blocked_urls or [])
+    rows = db.execute(
+        """
+        SELECT uc.url FROM user_curated uc
+        JOIN raw_items r ON r.url = uc.url
+        WHERE uc.user_id = ? AND uc.verdict = 'keep' AND r.review_status != 'dropped'
+        """,
+        (user_id,),
+    ).fetchall()
+    return sum(1 for r in rows if r["url"] not in seen and r["url"] not in blocked)
+
+
+def list_recently_active_user_ids(db: sqlite3.Connection, hours: int = 24) -> list[int]:
+    from datetime import timedelta
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    rows = db.execute(
+        "SELECT DISTINCT user_id FROM sessions WHERE last_used_at >= ?",
+        (cutoff,),
+    ).fetchall()
+    return [int(r["user_id"]) for r in rows]
+
+
+def sample_bvid_seeds(db: sqlite3.Connection, limit: int = 6) -> list[str]:
+    """Pick existing high-quality Bilibili videos in DB to expand via archive/related graph."""
+    rows = db.execute(
+        """
+        SELECT url FROM raw_items
+        WHERE origin = 'bilibili' AND review_status != 'dropped'
+        ORDER BY RANDOM()
         LIMIT ?
         """,
-        (user_id, max(1, min(int(limit), 25))),
+        (max(1, min(int(limit), 15)),),
     ).fetchall()
-    return [serialize_item(r) for r in rows]
+    return [r["url"] for r in rows]
 
 
 def save_user_curation(

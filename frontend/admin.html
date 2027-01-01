@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>孤岛 Island · 采集与精筛控制台</title>
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="admin.css?v=0.5.3">
+<link rel="stylesheet" href="admin.css?v=0.6.0">
 </head>
 <body>
 <header>
@@ -46,35 +46,52 @@
 
     <section class="grid-2">
       <div class="card">
-        <h3>B 站定时采集与含金量初筛参数</h3>
+        <h3>B 站双轨采集（近期低门槛 + 历史经典高门槛）</h3>
         <form id="cfgForm">
+          <p class="sub"><b>① 近期爬虫</b>：抓热门与 3 日分区榜，阈值偏低以发现新鲜小众潜力视频。</p>
           <div class="row-2">
-            <label class="check"><input type="checkbox" name="crawl_enabled">启用定时粗筛采集（仅按阈值过滤垃圾入共享库）</label>
-            <label class="check"><input type="checkbox" name="astra_vision">启用多模态看图精筛（2×2 视频内部关键帧拼图）</label>
-          </div>
-          <label class="check"><input type="checkbox" name="astra_enabled">采集后附带全局精筛（推荐关闭：出库时按个人偏好精筛）</label>
-          <div class="row-3">
-            <label>最低播放量<input type="number" name="min_views" min="0" step="100" required></label>
-            <label>最小时长（秒）<input type="number" name="min_duration" min="0" step="10" required></label>
-            <label>最低点赞率（%）<input type="number" name="min_like_rate_pct" min="0" max="50" step="0.1" required></label>
+            <label class="check"><input type="checkbox" name="crawl_enabled">启用近期定时采集</label>
+            <label class="check"><input type="checkbox" name="astra_vision">启用多模态看图精筛（2×2 视频关键帧）</label>
           </div>
           <div class="row-4">
-            <label>定时间隔（分钟）<input type="number" name="crawl_interval_min" min="5" max="1440" required></label>
+            <label>近期最低播放<input type="number" name="min_views" min="0" step="100" required></label>
+            <label>最小时长（秒）<input type="number" name="min_duration" min="0" step="10" required></label>
+            <label>最低点赞率（%）<input type="number" name="min_like_rate_pct" min="0" max="50" step="0.1" required></label>
+            <label>近期周期（分）<input type="number" name="crawl_interval_min" min="5" max="1440" required></label>
+          </div>
+          <div class="row-3">
             <label>每轮采集上限<input type="number" name="crawl_batch" min="1" max="40" required></label>
             <label>热门扫描页数<input type="number" name="popular_pages" min="0" max="8" required></label>
             <label>Astra 通过分（1-10）<input type="number" name="astra_min_score" min="1" max="10" step="0.5" required></label>
           </div>
+
+          <hr>
+          <p class="sub"><b>② 历史经典补全器</b>：抓入站必刷 + 相关视频图谱回溯（2019-2026）+ 7 日榜，提高门槛严选耐看老作品。</p>
+          <label class="check"><input type="checkbox" name="archive_enabled">启用历史经典快补全计划</label>
+          <div class="row-4">
+            <label>历史最低播放<input type="number" name="archive_min_views" min="0" step="5000" required></label>
+            <label>最小时长（秒）<input type="number" name="archive_min_duration" min="0" step="10" required></label>
+            <label>最低点赞率（%）<input type="number" name="archive_min_like_rate_pct" min="0" max="50" step="0.1" required></label>
+            <label>补全周期（分）<input type="number" name="archive_interval_min" min="3" max="1440" required></label>
+          </div>
+          <div class="row-2">
+            <label>每轮历史补全上限<input type="number" name="archive_batch" min="1" max="40" required></label>
+            <label class="check"><input type="checkbox" name="astra_enabled">入库附带全局精筛（推荐关闭：出库异步按个人预精筛）</label>
+          </div>
+
           <div class="field-group">
-            <span class="field-label">B 站采集分区（3 日榜）</span>
+            <span class="field-label">B 站采集分区</span>
             <div id="regionBoxes" class="region-grid"></div>
           </div>
           <div class="actions">
-            <button class="btn primary" type="submit">保存参数</button>
-            <button class="btn accent" type="button" id="crawlNowBtn">立即采一轮 B 站</button>
+            <button class="btn primary" type="submit">保存双轨参数</button>
+            <button class="btn accent" type="button" id="crawlNowBtn">立即采近期</button>
+            <button class="btn ghost" type="button" id="archiveNowBtn">立即补历史经典</button>
             <span id="cfgMsg" class="msg"></span>
           </div>
         </form>
-        <p class="meta-log" id="crawlLog">尚未执行采集</p>
+        <p class="meta-log" id="crawlLog">尚未执行近期采集</p>
+        <p class="meta-log" id="archiveLog">尚未执行历史补全</p>
       </div>
 
       <div class="card">
@@ -140,6 +157,6 @@
   </div>
 </main>
 
-<script src="admin.js?v=0.5.3"></script>
+<script src="admin.js?v=0.6.0"></script>
 </body>
 </html>

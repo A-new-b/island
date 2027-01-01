@@ -106,12 +106,13 @@ function render(){
  const body=isSaved?feed:feed.slice(0,12+offset)
  const remaining=feed.length-body.length
  const chips=['全部','视频','图文'].map(k=>`<button data-kind="${k}" aria-pressed="${kind===k}">${k==='全部'&&!isSaved?'推荐':k}</button>`)
- const loginBanner=!connection&&!isSaved?`<div class="login-banner"><span>当前未登录，正在预览共享原始池。登录后可保存个人偏好，并由 Astra 按你的口味专属精筛。</span><button class="primary" data-do="settings">立即登录</button></div>`:''
- root.innerHTML=hero+loginBanner+`
+ const loginBanner=!connection&&!isSaved?`<div class="login-banner"><span>当前未登录，正在预览共享原始池。登录后可保存个人偏好，并由 Astra 在后台按你的口味预精筛。</span><button class="primary" data-do="settings">立即登录</button></div>`:''
+ const prefetchSlot=!isSaved?'<div id="prefetchBar" class="prefetch-bar" hidden></div>':''
+ root.innerHTML=hero+loginBanner+prefetchSlot+`
  <div class="bar">
   <div class="formats">${chips.join('')}</div>
   <div class="bar-right">
-   ${!isSaved?`<button class="refresh-btn ${refreshing?'spinning':''}" data-do="refresh" ${refreshing?'disabled':''} aria-label="刷新推荐">${icon('refresh-cw',15)}<span>${refreshing?'Astra 精筛中…':(connection?'换一批 / 精筛':'刷新')}</span></button>`:''}
+   ${!isSaved?`<button class="refresh-btn ${refreshing?'spinning':''}" data-do="refresh" ${refreshing?'disabled':''} aria-label="换一批">${icon('refresh-cw',15)}<span>${refreshing?'切换中…':'换一批'}</span></button>`:''}
    ${isAdmin?'<a class="admin-link" href="admin.html" title="管理后台">后台</a>':''}
    <button class="sources" data-do="filter" aria-label="筛选来源"><span>${esc(source==='全部'?'全部来源':source)}</span>${icon('chevron-right',15)}</button>
   </div>
@@ -121,6 +122,7 @@ function render(){
  isSaved&&!state.saved.length ?empty('还没有收藏','看到喜欢的内容，点开「…」就能收藏。','<a class="primary" href="#discover">去发现</a>'):
  empty('没有符合条件的内容','试试其他来源，或用 AI 探索寻找新内容。',button('reset','查看全部',null,'primary')+button('explore','AI 探索','sparkles'))}`
  layoutFeed()
+ if(typeof renderPrefetchBar==='function')renderPrefetchBar()
 }
 function dialog(title,body){
  modal.innerHTML=`<div class="modal-title"><h2 id="dialogTitle">${title}</h2><button data-do="close" aria-label="关闭" class="ic">${icon('x')}</button></div>${body}`
@@ -261,6 +263,7 @@ document.addEventListener('click',e=>{
  switch(b.dataset.do){
   case 'close':modal.close();break
   case 'refresh':refreshFeed(true);break
+  case 'loadReady':renderPrefetchBar(0);refreshFeed(true);break
   case 'search':search();break
   case 'filter':filter();break
   case 'settings':settings();break

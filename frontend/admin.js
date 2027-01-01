@@ -51,6 +51,7 @@ function renderConfig(data) {
   const c = data.config || {}
   const f = $('#cfgForm')
   f.elements.crawl_enabled.checked = !!c.crawl_enabled
+  f.elements.archive_enabled.checked = c.archive_enabled !== false
   f.elements.astra_enabled.checked = !!c.astra_enabled
   f.elements.astra_vision.checked = c.astra_vision !== false
   f.elements.min_views.value = c.min_views ?? 1000
@@ -60,6 +61,11 @@ function renderConfig(data) {
   f.elements.crawl_batch.value = c.crawl_batch ?? 12
   f.elements.popular_pages.value = c.popular_pages ?? 2
   f.elements.astra_min_score.value = c.astra_min_score ?? 6.0
+  f.elements.archive_min_views.value = c.archive_min_views ?? 50000
+  f.elements.archive_min_duration.value = c.archive_min_duration ?? 120
+  f.elements.archive_min_like_rate_pct.value = Number(((c.archive_min_like_rate ?? 0.03) * 100).toFixed(2))
+  f.elements.archive_interval_min.value = c.archive_interval_min ?? 10
+  f.elements.archive_batch.value = c.archive_batch ?? 10
 
   const selected = new Set((c.bilibili_rids || []).map(Number))
   const regions = data.regions || {}
@@ -68,8 +74,11 @@ function renderConfig(data) {
     .join('')
 
   $('#crawlLog').textContent = c.last_crawl_at
-    ? `上次采集：${fmtTime(c.last_crawl_at)} · ${c.last_crawl_summary || ''}`
-    : '尚未执行定时采集'
+    ? `上次近期采集：${fmtTime(c.last_crawl_at)} · ${c.last_crawl_summary || ''}`
+    : '尚未执行近期采集'
+  $('#archiveLog').textContent = c.last_archive_at
+    ? `上次历史补全：${fmtTime(c.last_archive_at)} · ${c.last_archive_summary || ''}`
+    : '尚未执行历史补全'
   $('#curateLog').textContent = c.last_curate_at
     ? `上次精筛：${fmtTime(c.last_curate_at)} · ${c.last_curate_summary || ''}`
     : '尚未执行 Astra 精筛'
@@ -187,6 +196,7 @@ $('#cfgForm').onsubmit = async e => {
   const rids = [...f.querySelectorAll('input[name="rid"]:checked')].map(el => Number(el.value))
   const patch = {
     crawl_enabled: f.elements.crawl_enabled.checked,
+    archive_enabled: f.elements.archive_enabled.checked,
     astra_enabled: f.elements.astra_enabled.checked,
     astra_vision: f.elements.astra_vision.checked,
     min_views: Number(f.elements.min_views.value),
@@ -196,6 +206,11 @@ $('#cfgForm').onsubmit = async e => {
     crawl_batch: Number(f.elements.crawl_batch.value),
     popular_pages: Number(f.elements.popular_pages.value),
     astra_min_score: Number(f.elements.astra_min_score.value),
+    archive_min_views: Number(f.elements.archive_min_views.value),
+    archive_min_duration: Number(f.elements.archive_min_duration.value),
+    archive_min_like_rate: Number(f.elements.archive_min_like_rate_pct.value) / 100,
+    archive_interval_min: Number(f.elements.archive_interval_min.value),
+    archive_batch: Number(f.elements.archive_batch.value),
     bilibili_rids: rids,
   }
   $('#cfgMsg').textContent = '保存中…'
@@ -208,12 +223,13 @@ $('#cfgForm').onsubmit = async e => {
   }
 }
 
-$('#crawlNowBtn').onclick = async () => {
-  const btn = $('#crawlNowBtn')
+async function triggerCrawl(mode, btn) {
   btn.disabled = true
-  $('#cfgMsg').textContent = '正在按当前阈值采集 B 站并补全封面/预览帧…'
+  $('#cfgMsg').textContent = mode === 'archive'
+    ? '正在按高门槛补全 B 站历史经典（入站必刷 + 相关视频图谱）…'
+    : '正在按近期门槛采集 B 站并补全封面/预览帧…'
   try {
-    const res = await api('admin/crawl', { method: 'POST' })
+    const res = await api('admin/crawl', { method: 'POST', body: { mode } })
     $('#cfgMsg').textContent = res.result?.summary || '采集完成'
     const cfg = await api('admin/config')
     renderConfig(cfg)
@@ -224,6 +240,9 @@ $('#crawlNowBtn').onclick = async () => {
     btn.disabled = false
   }
 }
+
+$('#crawlNowBtn').onclick = () => triggerCrawl('recent', $('#crawlNowBtn'))
+$('#archiveNowBtn').onclick = () => triggerCrawl('archive', $('#archiveNowBtn'))
 
 document.querySelectorAll('input[name="llmMode"]').forEach(el => {
   el.onchange = () => {

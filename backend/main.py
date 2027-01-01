@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import re
 import secrets
@@ -13,13 +14,22 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from auth import login_user, logout_session, register_user, resolve_session
-from crawler import BILIBILI_REGIONS, crawler_loop, curate_for_user_on_demand, run_astra_curation, run_crawl_cycle
+from crawler import (
+    BILIBILI_REGIONS,
+    archive_crawler_loop,
+    curate_for_user_on_demand,
+    recent_crawler_loop,
+    run_archive_crawl_cycle,
+    run_astra_curation,
+    run_crawl_cycle,
+)
 from enrich import canonical_url, enrich_batch, extract_bvid
 from feeds import collect
 from search import analyze_watch_history, has_llm, llm_settings, web_provider, web_search
 from storage import (
     approve_to_curated,
     connect,
+    count_unseen_user_curated,
     drop_raw_item,
     get_crawler_config,
     get_raw,
@@ -28,6 +38,7 @@ from storage import (
     list_feed,
     list_public_feed,
     list_raw_admin,
+    list_recently_active_user_ids,
     list_user_feed,
     now_iso,
     save_crawler_config,
@@ -48,9 +59,80 @@ SOURCES = values("ISLAND_FEEDS", "https://sspai.com/feed")
 SEEDS = values("ISLAND_SEEDS", "")
 LIMIT = int(os.getenv("ISLAND_DAILY_LIMIT", "30"))
 ENRICH_DELAY = max(0.5, float(os.getenv("ISLAND_ENRICH_DELAY", "2.5")))
+WATERMARK = max(6, int(os.getenv("ISLAND_PREFETCH_WATERMARK", "15")))
 MEDIA_DIR = Path(os.getenv("ISLAND_MEDIA_DIR", "media")).resolve()
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-VERSION = "0.5.0"
+VERSION = "0.6.0"
+
+
+def _get_prefetch_status(user_id: int) -> dict:
+    st = app.state.user_prefetch.get(user_id)
+    if not st:
+        return {"running": False, "last_added": 0, "last_summary": "", "updated_at": ""}
+    return dict(st)
+
+
+def _trigger_user_precuration(user_id: int, *, force: bool = False, limit: int = 8) -> bool:
+    """Trigger non-blocking background Astra pre-curation for a specific user (deduplicated per user)."""
+    if not user_id or not has_llm():
+        return False
+    if user_id in app.state.curating_users:
+        return True
+
+    stats = user_library_stats(app.state.db, user_id)
+    if stats.get("user_pending_count", 0) <= 0:
+        return False
+
+    if not force:
+        ustate = get_user_state(app.state.db, user_id)
+        unseen = count_unseen_user_curated(
+            app.state.db, user_id,
+            seen_urls=ustate.get("seen") or [],
+            blocked_urls=ustate.get("blocked") or [],
+        )
+        if unseen >= WATERMARK:
+            return False
+
+    app.state.curating_users.add(user_id)
+    prev = app.state.user_prefetch.get(user_id) or {}
+    app.state.user_prefetch[user_id] = {
+        "running": True,
+        "last_added": int(prev.get("last_added") or 0),
+        "last_summary": str(prev.get("last_summary") or ""),
+        "updated_at": str(prev.get("updated_at") or ""),
+    }
+
+    async def worker():
+        try:
+            res = await curate_for_user_on_demand(
+                app.state.db, app.state.client, user_id, limit=limit, media_dir=MEDIA_DIR
+            )
+            app.state.user_prefetch[user_id] = {
+                "running": False,
+                "last_added": int(res.get("approved") or 0),
+                "last_summary": str(res.get("summary") or ""),
+                "updated_at": now_iso(),
+            }
+        except Exception:
+            app.state.user_prefetch[user_id] = {
+                "running": False,
+                "last_added": 0,
+                "last_summary": "",
+                "updated_at": now_iso(),
+            }
+        finally:
+            app.state.curating_users.discard(user_id)
+
+    task = asyncio.create_task(worker())
+    app.state.bg_tasks.add(task)
+    task.add_done_callback(app.state.bg_tasks.discard)
+    return True
+
+
+def _precurate_active_users() -> None:
+    """After new items land in raw_items, quietly top up active (24h) users below watermark."""
+    for uid in list_recently_active_user_ids(app.state.db, hours=24):
+        _trigger_user_precuration(uid, force=False, limit=8)
 
 
 @asynccontextmanager
@@ -60,6 +142,8 @@ async def lifespan(app: FastAPI):
     app.state.db = db
     app.state.enrich_lock = asyncio.Lock()
     app.state.bg_tasks = set()
+    app.state.curating_users = set()
+    app.state.user_prefetch = {}
 
     async with httpx.AsyncClient(timeout=20) as client:
         app.state.client = client
@@ -68,10 +152,8 @@ async def lifespan(app: FastAPI):
             if not SEEDS:
                 return
             async with app.state.enrich_lock:
-                # Coarse ingest only; Astra runs on output per user.
                 await enrich_batch(
-                    db, client, SEEDS, MEDIA_DIR,
-                    delay=ENRICH_DELAY, source="seed",
+                    db, client, SEEDS, MEDIA_DIR, delay=ENRICH_DELAY, source="seed"
                 )
 
         feed_job = asyncio.create_task(
@@ -82,15 +164,25 @@ async def lifespan(app: FastAPI):
             )
         )
         seed_job = asyncio.create_task(run_seeds())
-        crawl_job = asyncio.create_task(
-            crawler_loop(db, client, MEDIA_DIR, app.state.enrich_lock, enrich_delay=ENRICH_DELAY)
+        recent_job = asyncio.create_task(
+            recent_crawler_loop(
+                db, client, MEDIA_DIR, app.state.enrich_lock,
+                on_new_items=_precurate_active_users, enrich_delay=ENRICH_DELAY,
+            )
+        )
+        archive_job = asyncio.create_task(
+            archive_crawler_loop(
+                db, client, MEDIA_DIR, app.state.enrich_lock,
+                on_new_items=_precurate_active_users, enrich_delay=ENRICH_DELAY,
+            )
         )
         try:
             yield
         finally:
-            for task in (feed_job, seed_job, crawl_job, *list(app.state.bg_tasks)):
+            all_tasks = (feed_job, seed_job, recent_job, archive_job, *list(app.state.bg_tasks))
+            for task in all_tasks:
                 task.cancel()
-            for task in (feed_job, seed_job, crawl_job, *list(app.state.bg_tasks)):
+            for task in all_tasks:
                 with suppress(asyncio.CancelledError):
                     await task
             db.close()
@@ -106,6 +198,8 @@ async def no_cache_frontend(request: Request, call_next):
     if p == "/" or p.endswith((".html", ".js", ".css")):
         response.headers["Cache-Control"] = "no-cache"
     return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_methods=["POST", "GET", "PUT"],
@@ -171,12 +265,12 @@ class Query(BaseModel):
 
 class IngestRequest(BaseModel):
     urls: list[str] = Field(default_factory=list, min_length=1, max_length=20)
-    curate: bool = True
+    curate: bool = False
     force: bool = False
 
 
 class LLMOverride(BaseModel):
-    mode: str = Field(default="default", max_length=16)  # default | custom
+    mode: str = Field(default="default", max_length=16)
     base_url: str = Field(default="", max_length=240)
     api_key: str = Field(default="", max_length=240)
     model: str = Field(default="", max_length=80)
@@ -185,7 +279,7 @@ class LLMOverride(BaseModel):
 
 
 class CurateRequest(BaseModel):
-    limit: int = Field(default=12, ge=1, le=30)
+    limit: int = Field(default=10, ge=1, le=30)
     llm: LLMOverride | None = None
 
 
@@ -199,6 +293,10 @@ class HistoryAnalyzeRequest(BaseModel):
     raw: str = Field(min_length=2, max_length=40000)
     platform: str = Field(default="auto", max_length=24)
     apply: bool = False
+
+
+class CrawlTriggerRequest(BaseModel):
+    mode: str = Field(default="recent", pattern="^(recent|archive)$")
 
 
 def usage(usage_key: str, charge: bool = False) -> dict:
@@ -240,7 +338,6 @@ async def health():
 
 @app.get("/v1/public/feed")
 async def public_feed(limit: int = 24):
-    """Unauthenticated read-only preview of latest real items from the shared raw pool."""
     return {
         "items": list_public_feed(app.state.db, limit=limit),
         "stats": library_stats(app.state.db),
@@ -252,13 +349,15 @@ async def public_feed(limit: int = 24):
 @app.post("/v1/auth/register")
 async def api_register(req: AuthRequest):
     data = register_user(app.state.db, req.username, req.password, req.invite_code)
-    return {**data, "stats": library_stats(app.state.db)}
+    _trigger_user_precuration(data["user"]["id"], force=False, limit=8)
+    return {**data, "stats": user_library_stats(app.state.db, data["user"]["id"])}
 
 
 @app.post("/v1/auth/login")
 async def api_login(req: AuthRequest):
     data = login_user(app.state.db, req.username, req.password)
-    return {**data, "stats": library_stats(app.state.db)}
+    _trigger_user_precuration(data["user"]["id"], force=False, limit=8)
+    return {**data, "stats": user_library_stats(app.state.db, data["user"]["id"])}
 
 
 @app.post("/v1/auth/logout")
@@ -271,10 +370,18 @@ async def api_logout(actor: dict = Depends(authorize)):
 @app.get("/v1/auth/me")
 async def api_me(actor: dict = Depends(authorize)):
     state = get_user_state(app.state.db, actor["id"]) if actor["kind"] == "user" else None
+    if actor["kind"] == "user":
+        _trigger_user_precuration(actor["id"], force=False, limit=8)
+        stats = user_library_stats(app.state.db, actor["id"])
+        prefetch = _get_prefetch_status(actor["id"])
+    else:
+        stats = library_stats(app.state.db)
+        prefetch = {"running": False, "last_added": 0, "last_summary": "", "updated_at": ""}
     return {
         "user": {"id": actor["id"], "username": actor["username"], "role": actor["role"]},
         "state": state,
-        "stats": library_stats(app.state.db),
+        "stats": stats,
+        "prefetch": prefetch,
     }
 
 
@@ -292,19 +399,20 @@ async def api_put_state(request: Request, actor: dict = Depends(authorize)):
     patch = await request.json()
     if not isinstance(patch, dict):
         raise HTTPException(400, "无效的偏好数据")
-    return {"state": save_user_state(app.state.db, actor["id"], patch)}
+    saved = save_user_state(app.state.db, actor["id"], patch)
+    # Trigger async background pre-curation whenever user updates taste rules
+    if any(k in patch for k in ("interests", "wish", "avoid", "less")):
+        _trigger_user_precuration(actor["id"], force=True, limit=8)
+    return {"state": saved, "prefetch": _get_prefetch_status(actor["id"])}
 
 
 def _parse_history_payload(raw_text: str, default_platform: str = "auto") -> list[dict]:
-    import json as _json
-
     txt = (raw_text or "").strip()
     entries: list[dict] = []
-    # 1. Try JSON array (from the read-only browser console script)
     try:
-        parsed = _json.loads(txt)
+        parsed = json.loads(txt)
         if isinstance(parsed, str):
-            parsed = _json.loads(parsed)
+            parsed = json.loads(parsed)
         if isinstance(parsed, list):
             for item in parsed[:100]:
                 if isinstance(item, dict) and (item.get("title") or "").strip():
@@ -320,7 +428,6 @@ def _parse_history_payload(raw_text: str, default_platform: str = "auto") -> lis
     except (ValueError, TypeError):
         pass
 
-    # 2. Fallback: newline-separated video titles pasted directly by user
     seen = set()
     for line in txt.splitlines():
         clean_line = re.sub(r"https?://\S+", "", line).strip(" -•*\t")
@@ -346,10 +453,15 @@ async def api_analyze_history(req: HistoryAnalyzeRequest, actor: dict = Depends(
             "avoid": profile["avoid"],
             "customTopics": True,
         })
-    return {"profile": profile, "state": applied_state}
+        _trigger_user_precuration(actor["id"], force=True, limit=8)
+    return {
+        "profile": profile,
+        "state": applied_state,
+        "prefetch": _get_prefetch_status(actor["id"]) if actor["kind"] == "user" else None,
+    }
 
 
-# --- Capabilities, Feed & Discovery ---
+# --- Capabilities, Instant Feed & Async Prefetch Status ---
 
 @app.get("/v1/capabilities")
 async def capabilities(actor: dict = Depends(authorize)):
@@ -364,6 +476,7 @@ async def capabilities(actor: dict = Depends(authorize)):
         "items": stats.get("user_curated_count") or stats["raw_count"],
         "role": actor["role"],
         "username": actor["username"],
+        "prefetch": _get_prefetch_status(actor["id"]) if actor["kind"] == "user" else None,
         **stats,
         **usage(actor["usage_key"]),
     }
@@ -374,22 +487,30 @@ async def get_usage(actor: dict = Depends(authorize)):
     return usage(actor["usage_key"])
 
 
+@app.get("/v1/feed/status")
+async def feed_status(actor: dict = Depends(authorize)):
+    if actor["kind"] != "user":
+        return {"stats": library_stats(app.state.db), "prefetch": {"running": False, "last_added": 0}}
+    ustate = get_user_state(app.state.db, actor["id"])
+    stats = user_library_stats(app.state.db, actor["id"])
+    stats["unseen_curated_count"] = count_unseen_user_curated(
+        app.state.db, actor["id"],
+        seen_urls=ustate.get("seen") or [],
+        blocked_urls=ustate.get("blocked") or [],
+    )
+    return {"stats": stats, "prefetch": _get_prefetch_status(actor["id"])}
+
+
 @app.get("/v1/feed")
 @app.get("/v1/items")
-async def get_feed(limit: int = 24, refresh: int = 0, astra: int = 0, actor: dict = Depends(authorize)):
+async def get_feed(limit: int = 24, refresh: int = 0, actor: dict = Depends(authorize)):
+    """Always instant (<50ms): reads curated buffer immediately and tops up Astra asynchronously in background."""
     user_state = get_user_state(app.state.db, actor["id"]) if actor["kind"] == "user" else {}
     seen = user_state.get("seen") or []
     blocked = user_state.get("blocked") or []
     topics = user_state.get("interests") or []
-    curation_info = None
 
     if actor["kind"] == "user":
-        # Output-stage Astra curation: when user clicks Refresh (refresh=1) or explicitly requests astra=1,
-        # filter a fresh batch of unreviewed raw_items using THIS user's personal preferences.
-        if refresh or astra:
-            curation_info = await curate_for_user_on_demand(
-                app.state.db, app.state.client, actor["id"], limit=10, media_dir=MEDIA_DIR
-            )
         items = list_user_feed(
             app.state.db,
             actor["id"],
@@ -404,7 +525,15 @@ async def get_feed(limit: int = 24, refresh: int = 0, astra: int = 0, actor: dic
             if len(new_seen) > 120:
                 new_seen = new_seen[:80]
             save_user_state(app.state.db, actor["id"], {"seen": new_seen})
+            seen = new_seen
+
+        # Non-blocking watermark check: quietly refill curated buffer in background if running low!
+        _trigger_user_precuration(actor["id"], force=False, limit=8)
         stats = user_library_stats(app.state.db, actor["id"])
+        stats["unseen_curated_count"] = count_unseen_user_curated(
+            app.state.db, actor["id"], seen_urls=seen, blocked_urls=blocked
+        )
+        prefetch = _get_prefetch_status(actor["id"])
     else:
         items = list_feed(
             app.state.db,
@@ -415,14 +544,16 @@ async def get_feed(limit: int = 24, refresh: int = 0, astra: int = 0, actor: dic
             topics=[],
         )
         stats = library_stats(app.state.db)
+        prefetch = {"running": False, "last_added": 0, "last_summary": "", "updated_at": ""}
 
+    cfg = get_crawler_config(app.state.db)
     return {
         "items": items,
         "stats": stats,
-        "curation": curation_info,
+        "prefetch": prefetch,
         "crawler": {
-            "last_crawl_at": get_crawler_config(app.state.db).get("last_crawl_at", ""),
-            "last_curate_at": get_crawler_config(app.state.db).get("last_curate_at", ""),
+            "last_crawl_at": cfg.get("last_crawl_at", ""),
+            "last_archive_at": cfg.get("last_archive_at", ""),
         },
         "refreshed_at": now_iso(),
     }
@@ -456,7 +587,6 @@ async def discover(query: Query, actor: dict = Depends(authorize)):
                 entry.setdefault("author", enriched["author"])
                 entry.setdefault("duration", enriched["duration"])
             else:
-                # Persist EVERY discovered web item into raw_items immediately so nothing is lost.
                 upsert_raw(app.state.db, {
                     "url": canon,
                     "title": entry.get("title", ""),
@@ -520,11 +650,19 @@ async def admin_list_raw(status: str = "all", limit: int = 60, actor: dict = Dep
 
 
 @app.post("/v1/admin/crawl")
-async def admin_crawl_now(actor: dict = Depends(require_admin)):
+async def admin_crawl_now(req: CrawlTriggerRequest | None = None, actor: dict = Depends(require_admin)):
+    mode = req.mode if req else "recent"
     async with app.state.enrich_lock:
-        result = await run_crawl_cycle(
-            app.state.db, app.state.client, MEDIA_DIR, enrich_delay=ENRICH_DELAY
-        )
+        if mode == "archive":
+            result = await run_archive_crawl_cycle(
+                app.state.db, app.state.client, MEDIA_DIR, enrich_delay=ENRICH_DELAY
+            )
+        else:
+            result = await run_crawl_cycle(
+                app.state.db, app.state.client, MEDIA_DIR, enrich_delay=ENRICH_DELAY
+            )
+    if result.get("added", 0) > 0:
+        _precurate_active_users()
     return {"result": result, "stats": library_stats(app.state.db)}
 
 

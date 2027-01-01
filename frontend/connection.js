@@ -1,6 +1,6 @@
 // Account session, cloud preference sync, and server feed connection.
 const SESSION_KEY='island-session-v1'
-let connection=null,apiKey='',running,syncTimer=null,refreshing=false
+let connection=null,apiKey='',running,syncTimer=null,refreshing=false,prefetchTimer=null,lastPrefetchAt='',prefetchState={running:false,last_added:0,last_summary:'',updated_at:''}
 
 function serverAddress(value){
  const u=new URL(value.trim())
@@ -88,7 +88,10 @@ function syncCloudState(){
    blocked:state.blocked,less:state.less,saved:state.saved,
    positive:state.positive,customTopics:!!state.customTopics
   }
-  try{await apiRequest(connection.url,'user/state',{method:'PUT',token:connection.token,body:payload})}catch{}
+  try{
+   const res=await apiRequest(connection.url,'user/state',{method:'PUT',token:connection.token,body:payload})
+   if(res?.prefetch)watchPrefetch(res.prefetch)
+  }catch{}
  },500)
 }
 
@@ -136,6 +139,50 @@ async function loadPublicPreview(manual=false){
  return false
 }
 
+function watchPrefetch(pf){
+ if(!pf)return
+ prefetchState=pf
+ renderPrefetchBar()
+ if(pf.running&&connection?.user){
+  clearTimeout(prefetchTimer)
+  prefetchTimer=setTimeout(async()=>{
+   if(!connection?.user)return
+   try{
+    const st=await apiRequest(connection.url,'feed/status',{token:connection.token,signal:AbortSignal.timeout(8000)})
+    if(st.stats&&connection.info)Object.assign(connection.info,st.stats)
+    const next=st.prefetch||{running:false,last_added:0}
+    const finishedNew=!next.running&&next.updated_at&&next.updated_at!==lastPrefetchAt&&next.last_added>0
+    prefetchState=next
+    if(finishedNew){
+     lastPrefetchAt=next.updated_at
+     renderPrefetchBar(next.last_added)
+    }else{
+     watchPrefetch(next)
+    }
+   }catch{}
+  },4000)
+ }else{
+  clearTimeout(prefetchTimer)
+ }
+}
+
+function renderPrefetchBar(newReady=0){
+ const el=document.getElementById('prefetchBar')
+ if(!el)return
+ if(newReady>0){
+  el.hidden=false
+  el.className='prefetch-bar ready'
+  el.innerHTML=`<span>✨ Astra 刚在后台为你筛好 <b>${newReady}</b> 条新推荐</span><button class="primary" data-do="loadReady">点击载入</button>`
+ }else if(prefetchState?.running){
+  el.hidden=false
+  el.className='prefetch-bar'
+  el.innerHTML=`<span>Astra 正在后台按你的偏好预精筛下一批，当前浏览完全不受影响…</span>`
+ }else{
+  el.hidden=true
+  el.innerHTML=''
+ }
+}
+
 async function refreshFeed(manual=false){
  if(!connection){
   if(manual){
@@ -147,15 +194,14 @@ async function refreshFeed(manual=false){
  if(refreshing)return false
  refreshing=true
  updateRefreshUI(true)
- if(manual)notify('正在由 Astra 按你的偏好精筛新内容…')
  try{
   const data=await apiRequest(connection.url,`feed?limit=24&refresh=${manual?1:0}`,{
-   token:connection.token,signal:AbortSignal.timeout(70000)
+   token:connection.token,signal:AbortSignal.timeout(10000)
   })
   if(data.stats&&connection.info){
    Object.assign(connection.info,data.stats,{items:data.stats.user_curated_count||data.stats.raw_count})
   }
-  const incoming=(data.items||[]).map((x,i)=>mapServerItem(x,i,manual?'Astra 精筛':'精选推荐')).filter(safeArticle)
+  const incoming=(data.items||[]).map((x,i)=>mapServerItem(x,i,manual?'换一批推荐':'精选推荐')).filter(safeArticle)
   if(incoming.length){
    const unique=new Map(incoming.map(item=>[item.url,item]))
    const kept=state.ai.filter(x=>!unique.has(x.url)&&(state.saved.includes(x.url)||state.positive.includes(x.url)))
@@ -165,10 +211,14 @@ async function refreshFeed(manual=false){
    offset=0
    if(page()==='discover')render()
   }
+  if(data.prefetch){
+   if(data.prefetch.updated_at&&!lastPrefetchAt)lastPrefetchAt=data.prefetch.updated_at
+   watchPrefetch(data.prefetch)
+  }
   if(manual){
    const s=data.stats||{}
-   const csum=data.curation?.summary?data.curation.summary+' · ':''
-   notify(`${csum}我的精选 ${s.user_curated_count??incoming.length} 条（共享池 ${s.raw_count??'-'} 条）`)
+   const bg=data.prefetch?.running?' · 后台正在补货':''
+   notify(`已秒换一批 · 我的精选 ${s.user_curated_count??incoming.length} 条（共享池 ${s.raw_count??'-'} 条${bg}）`)
   }
   return true
  }catch(ex){
@@ -186,7 +236,7 @@ function updateRefreshUI(loading){
  btn.disabled=loading
  btn.classList.toggle('spinning',loading)
  const lbl=btn.querySelector('span')
- if(lbl)lbl.textContent=loading?'Astra 精筛中…':'换一批 / 精筛'
+ if(lbl)lbl.textContent=loading?'切换中…':'换一批'
 }
 
 async function restoreSession(){
